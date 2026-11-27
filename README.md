@@ -11,8 +11,9 @@ AI 生成图片、视频，整理后手动发布到小红书、抖音、B站。N
    - Site URL 填 `http://localhost:3000`（上线后改成 Vercel 域名）
    - Redirect URLs 加上 `http://localhost:3000/auth/callback` 和 `https://<你的域名>/auth/callback`
 3. `cp .env.example .env.local` 并填写；`CONNECTOR_ENCRYPTION_KEY` 生成一次后不要再改，否则已保存的 API Key 无法解密
-4. `pnpm install && pnpm dev`，用 `OWNER_EMAIL` 收登录链接
-5. 首次登录成功后，到 Authentication → Sign In / Providers 关闭 "Allow new users to sign up"
+4. Supabase → Authentication → Users → Add user，用 `OWNER_EMAIL` 和你想设的密码建一个账号，勾上 Auto Confirm User。这是系统唯一能登录的账号
+5. `pnpm install && pnpm dev`，用上一步的账号密码登录（账号填邮箱，或邮箱 @ 前面那部分）
+6. 到 Authentication → Sign In / Providers 关闭 "Allow new users to sign up"
 
 ## 配置 Cloudflare R2
 
@@ -92,9 +93,14 @@ R2 → 桶 → 设置 → CORS 策略，在 `AllowedOrigins` 里加上线上域�
 
 Preview 环境的域名每次部署都会变，要调试的话把那个域名临时加进去，或者直接只在 Production 上试。
 
-**关掉注册**
+**确认账号和密码**
 
-第一次用 `OWNER_EMAIL` 登录成功后，到 Authentication → Sign In / Providers 关闭 "Allow new users to sign up"。系统本身只认 `OWNER_EMAIL` 一个人，关掉注册是防止别人占坑。
+登录用的是 Supabase 的用户名密码登录：
+
+- 账号不存在或没有密码，登录会一直提示「账号或密码不对」
+- 账号是在 Supabase → Authentication → Users 里建的，邮箱必须是 `OWNER_EMAIL`，并勾上 Auto Confirm User
+- 忘了密码：Users 里选中这个用户 → 右侧菜单 → Reset password，邮件里的链接会走到 `/auth/callback` 换会话
+- 到 Sign In / Providers 关闭 "Allow new users to sign up"。系统本身只认 `OWNER_EMAIL` 一个人，关掉注册是防止别人占坑
 
 ### 5. 出图时间长，注意函数上限
 
@@ -110,7 +116,7 @@ Vercel 各套餐的函数时长上限不同，Hobby 需要开启 Fluid Compute �
 
 ### 6. 上线后过一遍
 
-1. 用 `OWNER_EMAIL` 收邮件登录
+1. 用 `OWNER_EMAIL` 和密码登录
 2. 「AI 连接器」→ 新建或编辑 → 拉模型列表 → 文本、图片、识图各点一次测试
 3. 「模版提示词」上传一张参考图，确认能自动填名称和提示词
 4. 「生成图片」跑一张，确认图片存进了 R2（生成记录里能看到缩略图）

@@ -1,32 +1,41 @@
 'use client'
 
 import { useActionState } from 'react'
-import { sendMagicLink, type LoginState } from './actions'
+import { signInWithPassword, type LoginState } from './actions'
 
-export function LoginForm({ linkError }: { linkError: boolean }) {
-  const [state, formAction, pending] = useActionState<LoginState, FormData>(sendMagicLink, {})
-
-  if (state.sent) {
-    return <p className="text-sm text-neutral-600">登录链接已发送，请到邮箱查收。</p>
-  }
+export function LoginForm() {
+  const [state, formAction, pending] = useActionState<LoginState, FormData>(signInWithPassword, {})
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input
-        name="email"
-        type="email"
+        name="identifier"
+        autoComplete="username"
         required
-        placeholder="邮箱"
+        placeholder="账号"
         className="input"
+        aria-label="账号"
+      />
+      <input
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        required
+        placeholder="密码"
+        className="input"
+        aria-label="密码"
       />
       <button disabled={pending} className="btn-primary">
-        {pending ? '发送中…' : '发送登录链接'}
+        {pending ? '登录中…' : '登录'}
       </button>
-      {(state.message || linkError) && (
+      {state.message && (
         <p aria-live="polite" className="text-sm text-red-600">
-          {state.message ?? '登录链接无效或已过期，请重新发送'}
+          {state.message}
         </p>
       )}
+      <p className="text-xs text-neutral-400">
+        账号填 OWNER_EMAIL 的邮箱，或者 @ 前面那部分。密码在 Supabase 后台的用户里设置
+      </p>
     </form>
   )
 }
