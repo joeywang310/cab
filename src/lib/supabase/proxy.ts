@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 
-const PUBLIC_PATHS = ['/login', '/auth']
+// /api/health 不登录也能访问，部署后用来排查环境
+const PUBLIC_PATHS = ['/login', '/auth', '/api/health']
 
 /** 刷新 Supabase 会话 cookie，未登录时跳转到登录页 */
 export async function updateSession(request: NextRequest) {
