@@ -1,0 +1,67 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { Suspense } from 'react'
+import { formatTime } from '@/lib/format'
+import { getDriver } from '@/lib/connectors/drivers'
+import { listConnectors } from '@/lib/connectors/repo'
+import { getSeries } from '@/lib/series/repo'
+import { SeriesBoard, DeleteSeriesButton } from './series-board'
+import { SeriesEditor } from './series-editor'
+
+// 看板上的「重新生成」会在 after() 里调 API 出图
+export const maxDuration = 300
+
+export default function SeriesPage(props: PageProps<'/series/[id]'>) {
+  return (
+    <div className="max-w-6xl">
+      <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
+        <Content params={props.params} />
+      </Suspense>
+    </div>
+  )
+}
+
+async function Content({ params }: { params: PageProps<'/series/[id]'>['params'] }) {
+  const { id } = await params
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  const [series, connectors] = await Promise.all([getSeries(id), listConnectors()])
+  if (!series) notFound()
+  const enabled = connectors.filter((c) => c.enabled)
+  const textConnectors = enabled.filter((c) => c.capabilities.includes('text') && getDriver(c.driver).generateText)
+  const imageConnectors = enabled.filter((c) => c.capabilities.includes('image') && getDriver(c.driver).generateImage)
+
+  return (
+    <>
+      <div className="mb-4 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <Link href="/series" className="text-sm text-neutral-500 hover:underline">
+            ← 套图
+          </Link>
+          <h1 className="mt-1 text-xl font-semibold">{series.title}</h1>
+          <p className="mt-1 text-xs text-neutral-500">
+            {[series.characterName, series.connectorName, series.params.model, formatTime(series.createdAt)]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </div>
+        <a href={`/api/series/${series.id}/zip`} className="btn" download>
+          打包下载
+        </a>
+        {series.characterId && (
+          <Link href={`/characters/${series.characterId}`} className="btn">
+            人物页（挑定妆照）
+          </Link>
+        )}
+        <DeleteSeriesButton id={series.id} title={series.title} />
+      </div>
+
+      <details className="card mb-6 p-4 text-sm">
+        <summary className="cursor-pointer font-medium">本组设定</summary>
+        <p className="mt-2 leading-relaxed whitespace-pre-wrap text-neutral-700">{series.theme}</p>
+      </details>
+
+      <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
+      <SeriesBoard series={series} />
+    </>
+  )
+}

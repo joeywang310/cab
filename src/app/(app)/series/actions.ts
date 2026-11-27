@@ -1,0 +1,468 @@
+'use server'
+
+import { refresh } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { after } from 'next/server'
+import { z } from 'zod'
+import { requireOwner } from '@/lib/auth'
+import { getCharacterRefs, type CharacterRefs } from '@/lib/characters/repo'
+import { getDriver } from '@/lib/connectors/drivers'
+import { getResolvedConnector } from '@/lib/connectors/repo'
+import type { ResolvedConnector } from '@/lib/connectors/types'
+import { isR2Configured } from '@/lib/env'
+import { runImageJob } from '@/lib/generation/run'
+import { IMAGE_SIZES, type Job } from '@/lib/generation/types'
+import {
+  MAX_SHOTS,
+  MIN_SHOTS,
+  composeShotPrompt,
+  parsePlanResponse,
+  planSystemPrompt,
+  planUserPrompt,
+  type Shot,
+} from '@/lib/series/plan'
+import { deleteObjects } from '@/lib/storage/r2'
+
+type Supabase = Awaited<ReturnType<typeof requireOwner>>['supabase']
+
+// 思考模型会先花上千 token 思考，额度给足，避免正文被截断
+const PLAN_MAX_TOKENS = 6000
+
+const planSchema = z.object({
+  connectorId: z.uuid('请选择用来规划分镜的文本连接器'),
+  theme: z.string().trim().min(1, '先写本组设定').max(2000),
+  characterId: z.uuid().optional(),
+  count: z.number().int().min(MIN_SHOTS).max(MAX_SHOTS),
+})
+
+/** 用文本模型规划分镜，只返回结果给页面预览，不落库 */
+export async function planShots(input: z.input<typeof planSchema>): Promise<{ shots?: Shot[]; error?: string }> {
+  await requireOwner()
+  const parsed = planSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const connector = await getResolvedConnector(v.connectorId)
+  if (!connector || !connector.enabled || !connector.capabilities.includes('text')) {
+    return { error: '连接器不存在、已停用，或没有开启文本能力' }
+  }
+  const driver = getDriver(connector.driver)
+  if (!driver.generateText) return { error: '该连接器不支持文本生成' }
+
+  const character = v.characterId ? await getCharacterRefs(v.characterId) : null
+
+  try {
+    const text = await driver.generateText(connector, {
+      messages: [
+        { role: 'system', content: planSystemPrompt(v.count) },
+        { role: 'user', content: planUserPrompt(v.theme, character?.name) },
+      ],
+      maxTokens: PLAN_MAX_TOKENS,
+    })
+    const shots = parsePlanResponse(text, v.count)
+    if (!shots) return { error: '模型没有按格式返回分镜，再点一次「AI 规划」试试' }
+    return { shots }
+  } catch (e) {
+    return { error: `规划失败：${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+const shotsSchema = z
+  .array(z.object({ index: z.number().int().positive(), shot: z.string().trim().min(1, '分镜不能为空').max(500) }))
+  .min(MIN_SHOTS, `至少 ${MIN_SHOTS} 个分镜`)
+  .max(MAX_SHOTS, `最多 ${MAX_SHOTS} 个分镜`)
+
+const createSchema = z.object({
+  title: z.string().trim().min(1, '请填写套图名称').max(100),
+  characterId: z.uuid().optional(),
+  connectorId: z.uuid('请选择出图连接器'),
+  theme: z.string().trim().min(1, '请填写本组设定').max(2000),
+  model: z.string().trim().max(100).optional(),
+  size: z.enum(IMAGE_SIZES).optional(),
+  shots: shotsSchema,
+})
+
+export type CreateSeriesState = { error?: string; fieldErrors?: Record<string, string[]> }
+
+/** 校验出图连接器，返回实际使用的参数；不可用时返回错误信息 */
+async function resolveImageConnector(
+  connectorId: string,
+  model: string | undefined,
+  character: CharacterRefs | null,
+): Promise<{ connector: ResolvedConnector; params: Job['params'] } | { error: string }> {
+  const connector = await getResolvedConnector(connectorId)
+  if (!connector || !connector.enabled) return { error: '出图连接器不存在或已停用' }
+  if (!connector.capabilities.includes('image')) return { error: '这个连接器没有开启图片能力' }
+  const driver = getDriver(connector.driver)
+  if (!driver.generateImage) return { error: '套图需要能用 API 出图的连接器，手动连接器不支持批量生成' }
+  if (character?.images.length && !driver.editImage) {
+    return { error: `连接器「${connector.name}」不支持带参考图改图，换一个连接器，或先去掉人物` }
+  }
+  const usedModel = model ?? connector.models.image
+  if (!usedModel) return { error: '请填写图片模型，或在连接器里设置默认图片模型' }
+  return { connector, params: { model: usedModel } }
+}
+
+/** 给一个分镜建任务，返回任务 id；生成本身由调用方放进 after() */
+async function insertShotJob(
+  supabase: Supabase,
+  seriesId: string,
+  connector: ResolvedConnector,
+  character: CharacterRefs | null,
+  theme: string,
+  shot: Shot,
+  params: Job['params'],
+) {
+  const prompt = composeShotPrompt({ appearance: character?.description, theme, shot: shot.shot })
+  const { data, error } = await supabase
+    .from('generation_jobs')
+    .insert({
+      type: 'image',
+      connector_id: connector.id,
+      connector_name: connector.name,
+      driver: connector.driver,
+      character_id: character?.id ?? null,
+      series_id: seriesId,
+      shot_index: shot.index,
+      prompt,
+      variables: {},
+      params: { ...params, n: 1 },
+      status: 'running',
+    })
+    .select('id')
+    .single()
+  if (error) throw new Error(`创建第 ${shot.index} 张的任务失败：${error.message}`)
+  return { jobId: data.id as string, prompt }
+}
+
+/** 一次发太多请求容易被平台限流，分批跑 */
+async function runLimited<T>(tasks: (() => Promise<T>)[], limit = 5): Promise<void> {
+  for (let i = 0; i < tasks.length; i += limit) {
+    await Promise.all(tasks.slice(i, i + limit).map((t) => t()))
+  }
+}
+
+function parseJson(value: FormDataEntryValue | null) {
+  try {
+    return JSON.parse(String(value ?? '[]'))
+  } catch {
+    return null
+  }
+}
+
+/** 创建套图，所有分镜同时开始生成 */
+export async function createSeries(_prev: CreateSeriesState, formData: FormData): Promise<CreateSeriesState> {
+  const { supabase } = await requireOwner()
+  if (!isR2Configured()) return { error: 'R2 还没配置，图片无处保存' }
+
+  const parsed = createSchema.safeParse({
+    title: formData.get('title'),
+    characterId: formData.get('characterId') || undefined,
+    connectorId: formData.get('connectorId'),
+    theme: formData.get('theme'),
+    model: formData.get('model') || undefined,
+    size: formData.get('size') || undefined,
+    shots: parseJson(formData.get('shots')),
+  })
+  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
+  const v = parsed.data
+  // 序号以页面顺序为准，重新编号，避免增删后出现空洞
+  const shots = v.shots.map((s, i) => ({ index: i + 1, shot: s.shot }))
+
+  const character = v.characterId ? await getCharacterRefs(v.characterId) : null
+  if (v.characterId && !character) return { fieldErrors: { characterId: ['人物不存在'] } }
+
+  const resolved = await resolveImageConnector(v.connectorId, v.model, character)
+  if ('error' in resolved) return { fieldErrors: { connectorId: [resolved.error] } }
+  const params = { ...resolved.params, ...(v.size && { size: v.size }) }
+
+  const { data: series, error } = await supabase
+    .from('series_shoots')
+    .insert({
+      title: v.title,
+      character_id: character?.id ?? null,
+      connector_id: resolved.connector.id,
+      theme: v.theme,
+      shots,
+      params,
+    })
+    .select('id')
+    .single()
+  if (error) return { error: `创建套图失败：${error.message}` }
+
+  let jobs
+  try {
+    jobs = await Promise.all(
+      shots.map((s) => insertShotJob(supabase, series.id, resolved.connector, character, v.theme, s, params)),
+    )
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+
+  // 全部分镜同时发出。平台限流时个别分镜会失败，在看板上单独重新生成
+  const references = character?.images ?? []
+  after(() =>
+    Promise.all(
+      jobs.map((j) => runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references)),
+    ),
+  )
+
+  redirect(`/series/${series.id}`)
+}
+
+const regenerateSchema = z.object({
+  seriesId: z.uuid(),
+  index: z.number().int().positive(),
+  /** 改过分镜文字时传新的，不传就用原来的 */
+  shot: z.string().trim().min(1).max(500).optional(),
+})
+
+/** 重新生成一个分镜。旧的结果保留，看板上可以切换回去 */
+export async function regenerateShot(input: z.input<typeof regenerateSchema>) {
+  const { supabase } = await requireOwner()
+  const v = regenerateSchema.parse(input)
+
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('id, character_id, connector_id, theme, shots, params')
+    .eq('id', v.seriesId)
+    .single()
+  if (error) throw new Error(`读取套图失败：${error.message}`)
+
+  const shots = (data.shots ?? []) as Shot[]
+  const current = shots.find((s) => s.index === v.index)
+  if (!current) throw new Error('分镜不存在')
+
+  const shot = { index: v.index, shot: v.shot ?? current.shot }
+  if (v.shot && v.shot !== current.shot) {
+    const next = shots.map((s) => (s.index === v.index ? shot : s))
+    const { error: updateError } = await supabase.from('series_shoots').update({ shots: next }).eq('id', v.seriesId)
+    if (updateError) throw new Error(`保存分镜失败：${updateError.message}`)
+  }
+
+  if (!data.connector_id) throw new Error('原出图连接器已被删除，新建一组套图吧')
+  // 按人物当前的参考照生成：中途收进参考照的定妆照也会用上
+  const character = data.character_id ? await getCharacterRefs(data.character_id) : null
+  const params = (data.params ?? {}) as Job['params']
+  const resolved = await resolveImageConnector(data.connector_id, params.model, character)
+  if ('error' in resolved) throw new Error(resolved.error)
+
+  const job = await insertShotJob(supabase, v.seriesId, resolved.connector, character, data.theme, shot, params)
+  after(() =>
+    runImageJob(supabase, job.jobId, resolved.connector, job.prompt, { ...params, n: 1 }, character?.images ?? []),
+  )
+  refresh()
+}
+
+/** 删除套图和它生成的所有图片 */
+export async function deleteSeries(seriesId: string) {
+  const { supabase } = await requireOwner()
+  const id = z.uuid().parse(seriesId)
+  const { data: assets } = await supabase
+    .from('assets')
+    .select('r2_key, thumb_key, job:generation_jobs!inner(series_id)')
+    .eq('job.series_id', id)
+  const { error } = await supabase.from('series_shoots').delete().eq('id', id)
+  if (error) throw new Error(`删除失败：${error.message}`)
+  // 任务和素材记录随套图级联删除，R2 文件在这里清理
+  await deleteObjects(
+    (assets ?? []).flatMap((a) => [a.r2_key, a.thumb_key].filter(Boolean) as string[]),
+  ).catch(() => {})
+  redirect('/series')
+}
+
+const updateShotsSchema = z.object({
+  seriesId: z.uuid(),
+  shots: z
+    .array(
+      z.object({
+        shot: z.string().trim().min(1, '分镜不能为空').max(500),
+        /** 这一条来自原来的第几个分镜；新加的分镜不传 */
+        fromIndex: z.number().int().positive().nullable().optional(),
+      }),
+    )
+    .min(MIN_SHOTS, `至少 ${MIN_SHOTS} 个分镜`)
+    .max(MAX_SHOTS, `最多 ${MAX_SHOTS} 个分镜`),
+})
+
+/**
+ * 改已生成套图的分镜列表：加张数、减张数、改文字都走这里。
+ * 序号按列表顺序重新编号；带 fromIndex 的分镜把原来的图带过来，
+ * 被删掉的分镜，它的任务和 R2 文件一起清掉。
+ */
+export async function updateSeriesShots(input: z.input<typeof updateShotsSchema>) {
+  const { supabase } = await requireOwner()
+  const parsed = updateShotsSchema.safeParse(input)
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message)
+  const v = parsed.data
+  const shots: Shot[] = v.shots.map((s, i) => ({ index: i + 1, shot: s.shot }))
+
+  const { error } = await supabase.from('series_shoots').update({ shots }).eq('id', v.seriesId)
+  if (error) throw new Error(`保存分镜失败：${error.message}`)
+
+  const { data: jobs } = await supabase
+    .from('generation_jobs')
+    .select('id, shot_index')
+    .eq('series_id', v.seriesId)
+
+  const keptFrom = new Set(v.shots.map((s) => s.fromIndex).filter((x): x is number => typeof x === 'number'))
+  const removed = (jobs ?? []).filter((j) => j.shot_index != null && !keptFrom.has(j.shot_index))
+
+  // 先删掉不再需要的分镜，避免后面改序号时撞车
+  if (removed.length) {
+    const ids = removed.map((j) => j.id)
+    const { data: assets } = await supabase.from('assets').select('r2_key, thumb_key').in('job_id', ids)
+    const { error: deleteError } = await supabase.from('generation_jobs').delete().in('id', ids)
+    if (!deleteError) {
+      await deleteObjects((assets ?? []).flatMap((a) => [a.r2_key, a.thumb_key].filter(Boolean) as string[])).catch(
+        () => {},
+      )
+    }
+  }
+
+  // 保留下来的分镜，把原来的任务挪到新序号上
+  for (const [i, item] of v.shots.entries()) {
+    if (item.fromIndex == null || item.fromIndex === i + 1) continue
+    const { error: moveError } = await supabase
+      .from('generation_jobs')
+      .update({ shot_index: i + 1 })
+      .eq('series_id', v.seriesId)
+      .eq('shot_index', item.fromIndex)
+    if (moveError) throw new Error(`调整分镜序号失败：${moveError.message}`)
+  }
+
+  refresh()
+}
+
+const regenerateSeriesSchema = z.object({
+  seriesId: z.uuid(),
+  /** missing 只补还没有图的分镜，all 全部重来 */
+  mode: z.enum(['missing', 'all']),
+  /** 换模型 / 换连接器重新生成；不传就用套图里存的设置 */
+  connectorId: z.uuid().optional(),
+  model: z.string().trim().max(100).optional(),
+  size: z.enum(IMAGE_SIZES).optional(),
+})
+
+/** 把出图设置写回套图，之后的单张重新生成也按这个来 */
+async function applySeriesSettings(
+  supabase: Supabase,
+  seriesId: string,
+  patch: { connectorId?: string; model?: string; size?: string | undefined },
+  fallback: { connectorId: string | null; params: Job['params'] },
+) {
+  const connectorId = patch.connectorId ?? fallback.connectorId
+  if (!connectorId) throw new Error('原出图连接器已被删除，换一个连接器再生成')
+  const model = patch.model ?? fallback.params.model
+  const size = 'size' in patch ? patch.size : fallback.params.size
+
+  const row: Record<string, unknown> = {
+    connector_id: connectorId,
+    params: { ...fallback.params, model, ...(size ? { size } : { size: null }) },
+  }
+  const { error } = await supabase.from('series_shoots').update(row).eq('id', seriesId)
+  if (error) throw new Error(`保存出图设置失败：${error.message}`)
+  return { connectorId, params: row.params as Job['params'] }
+}
+
+const settingsSchema = z.object({
+  seriesId: z.uuid(),
+  connectorId: z.uuid().optional(),
+  model: z.string().trim().max(100).optional(),
+  size: z.enum(IMAGE_SIZES).optional(),
+})
+
+/** 只保存出图设置（换模型 / 换连接器），不生成 */
+export async function updateSeriesSettings(input: z.input<typeof settingsSchema>) {
+  const { supabase } = await requireOwner()
+  const v = settingsSchema.parse(input)
+
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('id, connector_id, params')
+    .eq('id', v.seriesId)
+    .single()
+  if (error) throw new Error(`读取套图失败：${error.message}`)
+
+  const params = (data.params ?? {}) as Job['params']
+  const connectorId = v.connectorId ?? data.connector_id
+  if (!connectorId) throw new Error('还没选出图连接器')
+
+  // 先确认这个组合能用，别存进去之后才报错
+  const resolved = await resolveImageConnector(connectorId, v.model ?? params.model, null)
+  if ('error' in resolved) throw new Error(resolved.error)
+
+  await applySeriesSettings(
+    supabase,
+    v.seriesId,
+    { connectorId, model: v.model ?? params.model, size: v.size },
+    { connectorId, params },
+  )
+  refresh()
+}
+
+/** 按当前分镜列表重新生成：补齐缺图的，或者整组重来 */
+export async function regenerateSeriesShots(input: z.input<typeof regenerateSeriesSchema>) {
+  const { supabase } = await requireOwner()
+  const v = regenerateSeriesSchema.parse(input)
+
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('id, character_id, connector_id, theme, shots, params')
+    .eq('id', v.seriesId)
+    .single()
+  if (error) throw new Error(`读取套图失败：${error.message}`)
+
+  const shots = (data.shots ?? []) as Shot[]
+  if (!shots.length) throw new Error('这组套图还没有分镜')
+
+  const { data: jobs } = await supabase
+    .from('generation_jobs')
+    .select('shot_index, status, assets(id)')
+    .eq('series_id', v.seriesId)
+
+  const running = new Set(
+    (jobs ?? []).filter((j) => j.status === 'running' && j.shot_index != null).map((j) => j.shot_index),
+  )
+  const withImage = new Set(
+    (jobs ?? [])
+      .filter((j) => j.shot_index != null && (j.assets as { id: string }[]).length > 0)
+      .map((j) => j.shot_index),
+  )
+
+  const targets = shots.filter((s) => {
+    if (running.has(s.index)) return false
+    return v.mode === 'all' || !withImage.has(s.index)
+  })
+  if (!targets.length) {
+    throw new Error(v.mode === 'all' ? '所有分镜都在生成中，等一会儿' : '每个分镜都已经有图了，想重来用「全部重新生成」')
+  }
+
+  const character = data.character_id ? await getCharacterRefs(data.character_id) : null
+  const stored = (data.params ?? {}) as Job['params']
+  // 页面换了模型时，先把新设置写回套图，单张重新生成也跟着变
+  const applied = await applySeriesSettings(
+    supabase,
+    v.seriesId,
+    { connectorId: v.connectorId, model: v.model, ...(v.size !== undefined && { size: v.size }) },
+    { connectorId: data.connector_id, params: stored },
+  )
+  const params = applied.params
+  const resolved = await resolveImageConnector(applied.connectorId, params.model, character)
+  if ('error' in resolved) throw new Error(resolved.error)
+
+  const created = await Promise.all(
+    targets.map((s) => insertShotJob(supabase, v.seriesId, resolved.connector, character, data.theme, s, params)),
+  )
+
+  const references = character?.images ?? []
+  after(() =>
+    runLimited(
+      created.map(
+        (j) => () =>
+          runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references),
+      ),
+    ),
+  )
+  refresh()
+}

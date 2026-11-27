@@ -1,0 +1,57 @@
+import Link from 'next/link'
+import { Suspense } from 'react'
+import { formatTime } from '@/lib/format'
+import { listSeries } from '@/lib/series/repo'
+
+export default function SeriesListPage() {
+  return (
+    <div className="max-w-6xl">
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-semibold">套图</h1>
+          <p className="mt-1 text-sm text-neutral-500">同一个人物、同一套设定，AI 规划分镜，一次生成一组</p>
+        </div>
+        <Link href="/series/new" className="btn-primary">
+          新建套图
+        </Link>
+      </div>
+      <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
+        <SeriesList />
+      </Suspense>
+    </div>
+  )
+}
+
+async function SeriesList() {
+  const list = await listSeries()
+  if (!list.length) {
+    return <div className="card p-10 text-center text-sm text-neutral-500">还没有套图</div>
+  }
+  return (
+    <div className="grid grid-cols-4 gap-4">
+      {list.map((s) => (
+        <Link key={s.id} href={`/series/${s.id}`} className="card overflow-hidden hover:border-neutral-400">
+          <div className="aspect-[3/4] bg-neutral-100">
+            {s.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={s.coverUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full items-center justify-center text-xs text-neutral-400">
+                {s.runningCount ? '生成中…' : '还没有图'}
+              </div>
+            )}
+          </div>
+          <div className="p-3">
+            <p className="truncate text-sm font-medium">{s.title}</p>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              {[s.characterName, `${s.doneCount}/${s.shotCount} 张`, s.runningCount ? `${s.runningCount} 张生成中` : '']
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            <p className="mt-0.5 text-xs text-neutral-400">{formatTime(s.createdAt)}</p>
+          </div>
+        </Link>
+      ))}
+    </div>
+  )
+}

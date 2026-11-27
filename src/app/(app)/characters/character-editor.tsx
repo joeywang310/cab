@@ -1,0 +1,339 @@
+'use client'
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useRef, useState, useTransition } from 'react'
+import type { Character, CharacterImage } from '@/lib/characters/types'
+import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
+import type { Connector } from '@/lib/connectors/types'
+import { MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
+import { blobToDataUrl, downscale, readDimensions } from '@/lib/image-client'
+import {
+  addAssetAsReference,
+  completeCharacterUploads,
+  deleteCharacterImage,
+  describeCharacterImage,
+  requestCharacterUploads,
+  saveCharacter,
+  type CharacterFormState,
+} from './actions'
+
+/** 这个人物最近生成的图，可以挑一张收进参考照 */
+export type RecentImage = { assetId: string; thumbUrl: string; createdAt: string }
+
+export function CharacterEditor({
+  character,
+  visionConnectors,
+  recentImages = [],
+}: {
+  character?: Character
+  visionConnectors: Connector[]
+  recentImages?: RecentImage[]
+}) {
+  const router = useRouter()
+  const [state, setState] = useState<CharacterFormState>({})
+  const [pending, startTransition] = useTransition()
+  const [name, setName] = useState(character?.name ?? '')
+  const [description, setDescription] = useState(character?.description ?? '')
+  const [tags, setTags] = useState((character?.tags ?? []).join(', '))
+  // 参考照只从 props 取：增删后 router.refresh() 会带来新数据，避免两份状态不一致
+  const images: CharacterImage[] = character?.images ?? []
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [describeConnectorId, setDescribeConnectorId] = useState(visionConnectors[0]?.id ?? '')
+  const [describing, setDescribing] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const errors = state.fieldErrors ?? {}
+
+  function save() {
+    setState({})
+    startTransition(async () => {
+      const formData = new FormData()
+      if (character) formData.set('id', character.id)
+      formData.set('name', name)
+      formData.set('description', description)
+      formData.set('tags', tags)
+      const result = await saveCharacter({}, formData)
+      setState(result)
+      if (character && !result.error && !result.fieldErrors) router.refresh()
+    })
+  }
+
+  function upload(fileList: FileList | File[]) {
+    setUploadError('')
+    const files = Array.from(fileList)
+    if (!character) return setUploadError('先保存人物，再上传参考照')
+    const bad = files.find(
+      (f) => !(UPLOAD_MIME_TYPES as readonly string[]).includes(f.type) || f.size > MAX_UPLOAD_BYTES,
+    )
+    if (bad) return setUploadError(`「${bad.name}」不符合要求：只支持 PNG、JPEG、WebP，单张不超过 20MB`)
+    if (!files.length) return
+
+    setUploading(true)
+    startTransition(async () => {
+      try {
+        const res = await requestCharacterUploads(
+          character.id,
+          files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+        )
+        if (!res.tickets) {
+          setUploadError(res.error ?? '签发上传地址失败')
+          return
+        }
+        const results = await Promise.all(
+          res.tickets.map(async (t, i) => {
+            const file = files[i]
+            const put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
+            if (!put.ok) throw new Error(`HTTP ${put.status}`)
+            // 缩略图失败不影响原图
+            const hasThumb = await downscale(file, 480, 0.8)
+              .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
+              .then((r) => r.ok)
+              .catch(() => false)
+            return {
+              imageId: t.imageId,
+              key: t.key,
+              type: t.contentType,
+              hasThumb,
+              ...(await readDimensions(file)),
+            }
+          }),
+        )
+        await completeCharacterUploads(character.id, results)
+        // 签名地址要重新签发，刷新页面拿到
+        router.refresh()
+      } catch (e) {
+        setUploadError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setUploading(false)
+      }
+    })
+  }
+
+  function removeImage(id: string) {
+    if (!confirm('删除这张参考照？')) return
+    startTransition(async () => {
+      try {
+        await deleteCharacterImage(id)
+      } finally {
+        router.refresh()
+      }
+    })
+  }
+
+  function adopt(assetId: string) {
+    setUploadError('')
+    startTransition(async () => {
+      try {
+        await addAssetAsReference(character!.id, assetId)
+        router.refresh()
+      } catch (e) {
+        setUploadError(e instanceof Error ? e.message : String(e))
+      }
+    })
+  }
+
+  async function describeFrom(image: CharacterImage) {
+    if (!describeConnectorId) return
+    setDescribing(image.id)
+    setState({})
+    try {
+      // 参考照是私有桶，先取回字节再转 data URL 交给识图接口
+      const blob = await fetch(image.url).then((r) => r.blob())
+      const dataUrl = await blobToDataUrl(blob)
+      const res = await describeCharacterImage(describeConnectorId, dataUrl)
+      if (res.error) setState({ error: res.error })
+      else if (res.text) setDescription(res.text)
+    } catch (e) {
+      setState({ error: `识图失败：${e instanceof Error ? e.message : String(e)}` })
+    } finally {
+      setDescribing('')
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="card flex flex-col gap-5 p-6">
+        <div>
+          <label className="label" htmlFor="name">名称</label>
+          <input
+            id="name"
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="例如：小满"
+            required
+          />
+          {errors.name?.[0] && <p className="field-error">{errors.name[0]}</p>}
+        </div>
+
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className="label mb-0" htmlFor="description">外貌描述（固定不变的部分）</label>
+            {visionConnectors.length > 0 && (
+              <span className="flex items-center gap-1.5 text-xs text-neutral-500">
+                从参考照反推
+                <select
+                  className="rounded border border-neutral-200 bg-white px-1 py-0.5 text-xs"
+                  value={describeConnectorId}
+                  onChange={(e) => setDescribeConnectorId(e.target.value)}
+                >
+                  {visionConnectors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </span>
+            )}
+          </div>
+          <textarea
+            id="description"
+            rows={4}
+            className="input leading-relaxed"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="成年女性，鹅蛋脸，齐肩黑色微卷发，浅褐色眼睛，冷白肤色，左眼下有泪痣"
+          />
+          <p className="hint">每次生成都会拼在提示词最前面，写得越具体，长相越稳</p>
+          {errors.description?.[0] && <p className="field-error">{errors.description[0]}</p>}
+        </div>
+
+        <div>
+          <label className="label" htmlFor="tags">标签（可选，用逗号分隔）</label>
+          <input
+            id="tags"
+            className="input"
+            value={tags}
+            onChange={(e) => setTags(e.target.value)}
+            placeholder="清纯, 日系, 少女感"
+          />
+        </div>
+
+        {describeConnectorId === '' && visionConnectors.length === 0 && (
+          <p className="rounded-md bg-neutral-50 p-3 text-xs text-neutral-500">
+            没有可用的识图连接器。想自动生成外貌描述，先到「AI 连接器」里给一个连接器勾上「识图」。
+          </p>
+        )}
+
+        {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+
+        <div className="flex items-center gap-3 border-t border-neutral-200 pt-5">
+          <button type="button" className="btn-primary" disabled={pending || !name.trim()} onClick={save}>
+            {pending ? '保存中…' : character ? '保存修改' : '创建人物'}
+          </button>
+          {character && (
+            <Link href={`/generate?character=${character.id}`} className="btn">
+              用这个人物生图
+            </Link>
+          )}
+          {character && (
+            <Link href={`/series/new?character=${character.id}`} className="btn">
+              拍一组套图
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {character && (
+        <div className="card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-medium">参考照</h2>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                最多 {MAX_REFERENCE_IMAGES} 张，建议包含正脸和半身，{images.length} 张会一起发给模型
+              </p>
+            </div>
+            <span className="text-xs text-neutral-400">{images.length} / {MAX_REFERENCE_IMAGES}</span>
+          </div>
+
+          <div className="grid grid-cols-6 gap-3">
+            {images.map((img) => (
+              <div key={img.id} className="group relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={img.thumbUrl} alt="" className="aspect-[3/4] w-full rounded-md object-cover" />
+                <button
+                  type="button"
+                  onClick={() => removeImage(img.id)}
+                  className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                  title="删除"
+                >
+                  ×
+                </button>
+                {visionConnectors.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => describeFrom(img)}
+                    disabled={describing !== ''}
+                    className="absolute inset-x-1 bottom-1 rounded bg-black/60 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                  >
+                    {describing === img.id ? '读取中…' : '反推外貌'}
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {images.length < MAX_REFERENCE_IMAGES && (
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDragging(true)
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setDragging(false)
+                  upload(e.dataTransfer.files)
+                }}
+                className={`flex aspect-[3/4] flex-col items-center justify-center rounded-md border-2 border-dashed text-xs ${
+                  dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-300 text-neutral-500 hover:border-neutral-400'
+                }`}
+              >
+                {uploading ? '上传中…' : '＋ 上传'}
+              </button>
+            )}
+          </div>
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept={UPLOAD_MIME_TYPES.join(',')}
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files) upload(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          {uploadError && <p className="mt-2 text-sm text-red-600">{uploadError}</p>}
+
+          {recentImages.length > 0 && (
+            <div className="mt-6 border-t border-neutral-200 pt-4">
+              <h3 className="text-sm font-medium">从最近生成里挑</h3>
+              <p className="mt-0.5 mb-3 text-xs text-neutral-500">满意的图直接收进参考照，下次生成会更像</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {recentImages.map((img) => (
+                  <div key={img.assetId} className="relative shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.thumbUrl} alt="" className="h-28 w-21 rounded-md object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => adopt(img.assetId)}
+                      disabled={pending || images.length >= MAX_REFERENCE_IMAGES}
+                      className="absolute inset-x-1 bottom-1 rounded bg-black/60 py-0.5 text-xs text-white hover:bg-black/80 disabled:opacity-50"
+                    >
+                      设为参考
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!character && (
+        <p className="text-xs text-neutral-500">先创建人物，再上传参考照。虚构人物可以先用文字生成一张定妆照。</p>
+      )}
+    </div>
+  )
+}

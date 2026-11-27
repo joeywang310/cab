@@ -1,0 +1,67 @@
+export type JobStatus = 'awaiting_upload' | 'running' | 'succeeded' | 'failed'
+
+export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
+  awaiting_upload: '待上传',
+  running: '生成中',
+  succeeded: '已完成',
+  failed: '失败',
+}
+
+export type Asset = {
+  id: string
+  jobId: string | null
+  type: 'image' | 'video'
+  source: 'api' | 'upload'
+  mimeType: string
+  sizeBytes: number
+  width: number | null
+  height: number | null
+  createdAt: string
+  /** 至少一小时有效的读取地址 */
+  url: string
+  /** 列表用的缩略图，没有时等于原图 */
+  thumbUrl: string
+  downloadUrl: string
+}
+
+export type Job = {
+  id: string
+  connectorId: string | null
+  connectorName: string
+  driver: string
+  connectorWebsite: string | null
+  templateId: string | null
+  templateVersion: number | null
+  prompt: string
+  variables: Record<string, string>
+  params: { model?: string; size?: string; n?: number }
+  status: JobStatus
+  error: string | null
+  createdAt: string
+  completedAt: string | null
+  assets: Asset[]
+}
+
+export const UPLOAD_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+export const MAX_FILES_PER_UPLOAD = 9
+
+/** API 任务超过这个时长还在生成中，视为平台已回收函数 */
+export const RUNNING_TIMEOUT_MS = 6 * 60_000
+
+export const IMAGE_SIZES = ['1024x1024', '1024x1536', '1536x1024', '768x1024', '1024x768'] as const
+
+/** 图库里的一项：一次生成任务和它的所有图片 */
+export type GalleryItem = {
+  jobId: string
+  /** 模版名，没用模版时取提示词开头 */
+  title: string
+  prompt: string
+  tags: string[]
+  templateId: string | null
+  connectorName: string
+  characterName: string | null
+  model: string | null
+  createdAt: string
+  assets: Asset[]
+}
