@@ -61,6 +61,8 @@ export type ImageInput = {
   /** 例如 1024x1024、1024x1536，不同厂商支持的尺寸不同 */
   size?: string
   n?: number
+  /** 覆盖驱动默认的请求超时，例如套图允许等更久 */
+  timeoutMs?: number
 }
 
 export type VisionInput = {
@@ -82,6 +84,8 @@ export type EditInput = {
   model?: string
   size?: string
   n?: number
+  /** 覆盖驱动默认的请求超时 */
+  timeoutMs?: number
 }
 
 /** 驱动返回原始字节，由调用方存入 R2 */

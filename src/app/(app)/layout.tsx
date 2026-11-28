@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { signOut } from '@/app/login/actions'
+import { ImagePreviewProvider } from '@/components/image-preview'
 
 const NAV = [
   { href: '/generate', label: '生成图片' },
@@ -39,7 +40,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           </button>
         </form>
       </aside>
-      <main className="flex-1 p-8">{children}</main>
+      <main className="flex-1 p-8">
+        <ImagePreviewProvider>{children}</ImagePreviewProvider>
+      </main>
     </div>
   )
 }

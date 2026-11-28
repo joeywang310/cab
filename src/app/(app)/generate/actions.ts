@@ -133,15 +133,26 @@ export async function retryJob(jobId: string) {
   refresh()
 }
 
+/** 删任务和它的图片。数据库删成功后再删 R2 文件；文件删失败只会留下孤儿文件，不会留下指向空文件的记录 */
+async function removeJobs(supabase: Awaited<ReturnType<typeof requireOwner>>['supabase'], ids: string[]) {
+  const { data: assets } = await supabase.from('assets').select('r2_key, thumb_key').in('job_id', ids)
+  const { error } = await supabase.from('generation_jobs').delete().in('id', ids)
+  if (error) throw new Error(`删除失败：${error.message}`)
+  await deleteObjects((assets ?? []).flatMap((a) => [a.r2_key, a.thumb_key].filter(Boolean) as string[])).catch(() => {})
+}
+
 export async function deleteJob(jobId: string) {
   const { supabase } = await requireOwner()
-  const id = z.uuid().parse(jobId)
-  const { data: assets } = await supabase.from('assets').select('r2_key, thumb_key').eq('job_id', id)
-  const { error } = await supabase.from('generation_jobs').delete().eq('id', id)
-  if (error) throw new Error(`删除失败：${error.message}`)
-  // 数据库删成功后再删文件；文件删失败只会留下孤儿文件，不会留下指向空文件的记录
-  await deleteObjects((assets ?? []).flatMap((a) => [a.r2_key, a.thumb_key].filter(Boolean) as string[])).catch(() => {})
+  await removeJobs(supabase, [z.uuid().parse(jobId)])
   redirect('/generate')
+}
+
+/** 生成记录列表里删除：可以一次删多条，删完留在列表页 */
+export async function deleteJobs(jobIds: string[]) {
+  const { supabase } = await requireOwner()
+  const ids = z.array(z.uuid()).min(1).max(100).parse(jobIds)
+  await removeJobs(supabase, ids)
+  refresh()
 }
 
 export async function deleteAsset(assetId: string) {

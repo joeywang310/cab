@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { formatTime } from '@/lib/format'
 import { getJob } from '@/lib/generation/repo'
 import { JOB_STATUS_LABELS, type Job } from '@/lib/generation/types'
+import { PreviewTrigger } from '@/components/image-preview'
 import { CopyButton } from '../../templates/copy-button'
 import { DeleteAssetButton, DeleteJobButton, PollWhileRunning, RetryButton } from './job-actions'
 import { Uploader } from './uploader'
@@ -95,11 +96,17 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
 
           {job.assets.length > 0 && (
             <div className="grid grid-cols-3 gap-3">
-              {job.assets.map((a) => (
+              {job.assets.map((a, i) => (
                 <figure key={a.id} className="group card relative overflow-hidden">
                   {/* 预签名地址一小时过期，不走 next/image 的优化缓存 */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={a.thumbUrl} alt="" loading="lazy" className="aspect-[3/4] w-full bg-neutral-100 object-cover" />
+                  <PreviewTrigger
+                    images={job.assets.map((x) => ({ url: x.url, downloadUrl: x.downloadUrl }))}
+                    index={i}
+                    className="block w-full cursor-zoom-in"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={a.thumbUrl} alt="" loading="lazy" className="aspect-[3/4] w-full bg-neutral-100 object-cover" />
+                  </PreviewTrigger>
                   <figcaption className="flex items-center justify-between px-2 py-1.5 text-xs text-neutral-500">
                     <span>
                       {a.width && a.height ? `${a.width}×${a.height}` : ''} · {(a.sizeBytes / 1024 / 1024).toFixed(1)}MB
@@ -107,9 +114,13 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
                     <a href={a.downloadUrl} className="hover:underline">下载</a>
                   </figcaption>
                   <div className="absolute top-2 right-2 hidden gap-1 group-hover:flex">
-                    <a href={a.url} target="_blank" rel="noreferrer" className="rounded bg-white/90 px-2 py-0.5 text-xs hover:bg-white">
+                    <PreviewTrigger
+                      images={job.assets.map((x) => ({ url: x.url, downloadUrl: x.downloadUrl }))}
+                      index={i}
+                      className="rounded bg-white/90 px-2 py-0.5 text-xs hover:bg-white"
+                    >
                       原图
-                    </a>
+                    </PreviewTrigger>
                     <DeleteAssetButton assetId={a.id} />
                   </div>
                 </figure>

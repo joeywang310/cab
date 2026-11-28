@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { usePreview, type PreviewImage } from '@/components/image-preview'
 import type { Series, ShotCell } from '@/lib/series/repo'
 import { deleteSeries, regenerateShot } from '../actions'
 
@@ -17,6 +18,11 @@ export function SeriesBoard({ series }: { series: Series }) {
   }, [running, router])
 
   const done = series.cells.filter((c) => c.jobs.some((j) => j.assets.length)).length
+  // 预览时左右翻的是整组：每个分镜取最新一张
+  const gallery: PreviewImage[] = series.cells.flatMap((c) => {
+    const a = c.jobs.find((j) => j.assets.length)?.assets[0]
+    return a ? [{ url: a.url, downloadUrl: a.downloadUrl, caption: `${c.index}. ${c.shot}` }] : []
+  })
 
   return (
     <>
@@ -26,14 +32,15 @@ export function SeriesBoard({ series }: { series: Series }) {
       </p>
       <div className="grid grid-cols-3 gap-4">
         {series.cells.map((cell) => (
-          <Cell key={cell.index} seriesId={series.id} cell={cell} />
+          <Cell key={cell.index} seriesId={series.id} cell={cell} gallery={gallery} />
         ))}
       </div>
     </>
   )
 }
 
-function Cell({ seriesId, cell }: { seriesId: string; cell: ShotCell }) {
+function Cell({ seriesId, cell, gallery }: { seriesId: string; cell: ShotCell; gallery: PreviewImage[] }) {
+  const preview = usePreview()
   // 只看有图的历史结果，可以在这几次之间切换
   const results = cell.jobs.filter((j) => j.assets.length)
   const [pick, setPick] = useState(0)
@@ -65,10 +72,19 @@ function Cell({ seriesId, cell }: { seriesId: string; cell: ShotCell }) {
     <div className="card flex flex-col overflow-hidden">
       <div className="relative aspect-[3/4] bg-neutral-100">
         {asset ? (
-          <a href={asset.url} target="_blank" rel="noreferrer">
+          <button
+            type="button"
+            className="block h-full w-full cursor-zoom-in"
+            onClick={() => {
+              // 正在看历史结果时只预览这一张；否则在整组里定位到这一格
+              const at = gallery.findIndex((g) => g.url === asset.url)
+              if (at >= 0) preview(gallery, at)
+              else preview([{ url: asset.url, downloadUrl: asset.downloadUrl, caption: `${cell.index}. ${cell.shot}` }])
+            }}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={asset.thumbUrl} alt="" className="h-full w-full object-cover" />
-          </a>
+          </button>
         ) : (
           <div className="flex h-full items-center justify-center p-4 text-center text-xs text-neutral-400">
             {isRunning ? '生成中…' : failed ? '生成失败' : '还没有结果'}

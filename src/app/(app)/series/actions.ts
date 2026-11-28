@@ -11,15 +11,19 @@ import { getResolvedConnector } from '@/lib/connectors/repo'
 import type { ResolvedConnector } from '@/lib/connectors/types'
 import { isR2Configured } from '@/lib/env'
 import { runImageJob } from '@/lib/generation/run'
-import { IMAGE_SIZES, type Job } from '@/lib/generation/types'
+import { IMAGE_SIZES, SERIES_TIMEOUT_MS, type Job } from '@/lib/generation/types'
 import {
   MAX_SHOTS,
   MIN_SHOTS,
+  THEME_FROM_IMAGE_INSTRUCTION,
+  THEME_FROM_IMAGE_SYSTEM,
   composeShotPrompt,
   parsePlanResponse,
+  parseThemeResponse,
   planSystemPrompt,
   planUserPrompt,
   type Shot,
+  type ThemeFromImage,
 } from '@/lib/series/plan'
 import { deleteObjects } from '@/lib/storage/r2'
 
@@ -33,6 +37,8 @@ const planSchema = z.object({
   theme: z.string().trim().min(1, '先写本组设定').max(2000),
   characterId: z.uuid().optional(),
   count: z.number().int().min(MIN_SHOTS).max(MAX_SHOTS),
+  /** 从参考照拆出来的第 1 张分镜；有的话固定放第一个 */
+  firstShot: z.string().trim().max(500).optional(),
 })
 
 /** 用文本模型规划分镜，只返回结果给页面预览，不落库 */
@@ -55,15 +61,59 @@ export async function planShots(input: z.input<typeof planSchema>): Promise<{ sh
     const text = await driver.generateText(connector, {
       messages: [
         { role: 'system', content: planSystemPrompt(v.count) },
-        { role: 'user', content: planUserPrompt(v.theme, character?.name) },
+        { role: 'user', content: planUserPrompt(v.theme, character?.name, v.firstShot) },
       ],
       maxTokens: PLAN_MAX_TOKENS,
     })
     const shots = parsePlanResponse(text, v.count)
     if (!shots) return { error: '模型没有按格式返回分镜，再点一次「AI 规划」试试' }
+    // 模型偶尔会改写第 1 张，这里强制用参考照拆出来的原句
+    if (v.firstShot) shots[0] = { index: 1, shot: v.firstShot }
     return { shots }
   } catch (e) {
     return { error: `规划失败：${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+// data URL 的长度上限：浏览器压到 1280px 的 JPEG 一般 200–400KB，Server Action 请求体上限 1MB
+const MAX_IMAGE_DATA_URL = 950_000
+
+const describeSchema = z.object({
+  connectorId: z.uuid('请选择识图连接器'),
+  image: z
+    .string()
+    .max(MAX_IMAGE_DATA_URL, '图片太大，请换一张')
+    .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, '图片格式不对'),
+})
+
+/** 上传一张参考照，让识图模型拆出本组设定、第 1 张分镜和套图名称 */
+export async function describeSeriesImage(
+  input: z.input<typeof describeSchema>,
+): Promise<{ result?: ThemeFromImage; error?: string }> {
+  await requireOwner()
+  const parsed = describeSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const connector = await getResolvedConnector(v.connectorId)
+  if (!connector || !connector.enabled || !connector.capabilities.includes('vision')) {
+    return { error: '连接器不存在、已停用，或没有开启识图能力' }
+  }
+  const driver = getDriver(connector.driver)
+  if (!driver.describeImage) return { error: '该连接器不支持识图' }
+
+  try {
+    const text = await driver.describeImage(connector, {
+      image: v.image,
+      system: THEME_FROM_IMAGE_SYSTEM,
+      instruction: THEME_FROM_IMAGE_INSTRUCTION,
+    })
+    if (!text.trim()) return { error: '模型没有返回内容，换一个识图模型试试' }
+    const result = parseThemeResponse(text)
+    if (!result) return { error: '模型没有按格式返回，再试一次' }
+    return { result }
+  } catch (e) {
+    return { error: `识图失败：${e instanceof Error ? e.message : String(e)}` }
   }
 }
 
@@ -203,7 +253,7 @@ export async function createSeries(_prev: CreateSeriesState, formData: FormData)
   const references = character?.images ?? []
   after(() =>
     Promise.all(
-      jobs.map((j) => runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references)),
+      jobs.map((j) => runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references, { timeoutMs: SERIES_TIMEOUT_MS })),
     ),
   )
 
@@ -249,7 +299,9 @@ export async function regenerateShot(input: z.input<typeof regenerateSchema>) {
 
   const job = await insertShotJob(supabase, v.seriesId, resolved.connector, character, data.theme, shot, params)
   after(() =>
-    runImageJob(supabase, job.jobId, resolved.connector, job.prompt, { ...params, n: 1 }, character?.images ?? []),
+    runImageJob(supabase, job.jobId, resolved.connector, job.prompt, { ...params, n: 1 }, character?.images ?? [], {
+      timeoutMs: SERIES_TIMEOUT_MS,
+    }),
   )
   refresh()
 }
@@ -460,7 +512,7 @@ export async function regenerateSeriesShots(input: z.input<typeof regenerateSeri
     runLimited(
       created.map(
         (j) => () =>
-          runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references),
+          runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references, { timeoutMs: SERIES_TIMEOUT_MS }),
       ),
     ),
   )

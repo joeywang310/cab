@@ -32,6 +32,8 @@ export type Job = {
   connectorWebsite: string | null
   templateId: string | null
   templateVersion: number | null
+  /** 属于哪组套图；单张生成为 null */
+  seriesId: string | null
   prompt: string
   variables: Record<string, string>
   params: { model?: string; size?: string; n?: number }
@@ -48,6 +50,9 @@ export const MAX_FILES_PER_UPLOAD = 9
 
 /** API 任务超过这个时长还在生成中，视为平台已回收函数 */
 export const RUNNING_TIMEOUT_MS = 6 * 60_000
+
+/** 套图单张允许等更久：带参考图的改图慢，中转平台排队也慢 */
+export const SERIES_TIMEOUT_MS = 20 * 60_000
 
 export const IMAGE_SIZES = ['1024x1024', '1024x1536', '1536x1024', '768x1024', '1024x768'] as const
 

@@ -180,7 +180,7 @@ async function editImage(connector: ResolvedConnector, input: EditInput): Promis
     // 不要手动设置 Content-Type，fetch 会自动带上 multipart 的 boundary
     headers: connector.apiKey ? { Authorization: `Bearer ${connector.apiKey}` } : {},
     body: form,
-    signal: AbortSignal.timeout(EDIT_TIMEOUT_MS),
+    signal: AbortSignal.timeout(input.timeoutMs ?? EDIT_TIMEOUT_MS),
     cache: 'no-store',
   })
   if (res.status === 404) {
@@ -339,7 +339,7 @@ export const openaiCompatibleDriver: ConnectorDriver = {
           ...(input.size && { size: input.size }),
         }),
       },
-      IMAGE_TIMEOUT_MS,
+      input.timeoutMs ?? IMAGE_TIMEOUT_MS,
     )
     if (res.status === 404) {
       throw new Error(`该平台不支持 /images/generations 出图接口，请取消勾选「图片」或换一个能出图的厂商（${await errorText(res)}）`)

@@ -22,6 +22,7 @@ export async function runImageJob(
   prompt: string,
   params: Job['params'],
   references: ReferenceImage[] = [],
+  options: { timeoutMs?: number } = {},
 ) {
   const uploaded: string[] = []
   try {
@@ -42,9 +43,10 @@ export async function runImageJob(
         model: params.model,
         size: params.size,
         n: params.n,
+        timeoutMs: options.timeoutMs,
       })
     } else {
-      images = await driver.generateImage(connector, { prompt, ...params })
+      images = await driver.generateImage(connector, { prompt, ...params, timeoutMs: options.timeoutMs })
     }
 
     const rows = await Promise.all(

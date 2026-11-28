@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { formatTime } from '@/lib/format'
 import type { GalleryItem } from '@/lib/generation/types'
+import { usePreview } from '@/components/image-preview'
 import { CopyButton } from '../templates/copy-button'
 
 /** 瀑布流 + 详情弹窗。弹窗用原生 <dialog>，Esc 关闭和焦点管理由浏览器处理 */
@@ -73,7 +74,7 @@ function DetailDialog({
   onNext?: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const stageRef = useRef<HTMLDivElement>(null)
+  const preview = usePreview()
   const [imageIndex, setImageIndex] = useState(0)
   const asset = item.assets[imageIndex]
   const multi = item.assets.length > 1
@@ -89,6 +90,14 @@ function DetailDialog({
 
   const generateHref = { pathname: '/generate', query: { from: item.jobId } }
 
+  // 预览层叠在详情弹窗上面；两个都是 <dialog>，后打开的在最上层，Esc 先关预览
+  function openPreview() {
+    preview(
+      item.assets.map((a) => ({ url: a.url, downloadUrl: a.downloadUrl, caption: item.title })),
+      imageIndex,
+    )
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -103,9 +112,16 @@ function DetailDialog({
       className="m-auto h-[min(88vh,860px)] w-[min(92vw,1200px)] max-w-none overflow-hidden rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-black/60"
     >
       <div className="grid h-full grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)]">
-        <div ref={stageRef} className="relative flex min-h-0 items-center justify-center bg-neutral-900">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={asset.url} alt="" className="max-h-full max-w-full object-contain" />
+        <div className="relative flex min-h-0 items-center justify-center bg-neutral-900">
+          <button
+            type="button"
+            className="flex h-full w-full cursor-zoom-in items-center justify-center"
+            title="点击放大查看"
+            onClick={() => openPreview()}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={asset.url} alt="" className="max-h-full max-w-full object-contain" />
+          </button>
 
           {prev && <NavButton side="left" onClick={prev} />}
           {next && <NavButton side="right" onClick={next} />}
@@ -170,10 +186,10 @@ function DetailDialog({
               <button
                 type="button"
                 className="btn ml-auto"
-                title="全屏查看"
-                onClick={() => stageRef.current?.requestFullscreen()}
+                title="放大查看，可缩放拖动"
+                onClick={() => openPreview()}
               >
-                全屏
+                放大查看
               </button>
             </div>
           </div>

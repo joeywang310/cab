@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useRef, useState, useTransition } from 'react'
 import type { Character, CharacterImage } from '@/lib/characters/types'
 import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
+import { usePreview } from '@/components/image-preview'
 import type { Connector } from '@/lib/connectors/types'
 import { MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
 import { blobToDataUrl, downscale, readDimensions } from '@/lib/image-client'
@@ -31,6 +32,7 @@ export function CharacterEditor({
   recentImages?: RecentImage[]
 }) {
   const router = useRouter()
+  const preview = usePreview()
   const [state, setState] = useState<CharacterFormState>({})
   const [pending, startTransition] = useTransition()
   const [name, setName] = useState(character?.name ?? '')
@@ -39,6 +41,8 @@ export function CharacterEditor({
   // 参考照只从 props 取：增删后 router.refresh() 会带来新数据，避免两份状态不一致
   const images: CharacterImage[] = character?.images ?? []
   const [uploading, setUploading] = useState(false)
+  // 新建人物时先选好的参考照，创建后一起上传
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [uploadError, setUploadError] = useState('')
   const [describeConnectorId, setDescribeConnectorId] = useState(visionConnectors[0]?.id ?? '')
   const [describing, setDescribing] = useState('')
@@ -57,51 +61,82 @@ export function CharacterEditor({
       formData.set('tags', tags)
       const result = await saveCharacter({}, formData)
       setState(result)
-      if (character && !result.error && !result.fieldErrors) router.refresh()
+      if (result.error || result.fieldErrors) return
+
+      if (character) {
+        router.refresh()
+        return
+      }
+      // 新建：人物先建好，再把选好的参考照传上去。上传失败也跳到人物页，那里可以重传
+      if (result.id) {
+        if (pendingFiles.length) {
+          try {
+            await uploadTo(result.id, pendingFiles)
+          } catch (e) {
+            alert(`人物已创建，但参考照上传失败：${e instanceof Error ? e.message : String(e)}。到人物页重新上传即可`)
+          }
+        }
+        router.push(`/characters/${result.id}`)
+      }
     })
+  }
+
+  /** 校验文件；不合格返回错误文案 */
+  function checkFiles(files: File[]) {
+    const bad = files.find(
+      (f) => !(UPLOAD_MIME_TYPES as readonly string[]).includes(f.type) || f.size > MAX_UPLOAD_BYTES,
+    )
+    if (bad) return `「${bad.name}」不符合要求：只支持 PNG、JPEG、WebP，单张不超过 20MB`
+    return ''
+  }
+
+  /** 签名、直传 R2、登记到人物。失败时抛错，由调用方展示 */
+  async function uploadTo(characterId: string, files: File[]) {
+    const res = await requestCharacterUploads(
+      characterId,
+      files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+    )
+    if (!res.tickets) throw new Error(res.error ?? '签发上传地址失败')
+    const results = await Promise.all(
+      res.tickets.map(async (t, i) => {
+        const file = files[i]
+        let put: Response
+        try {
+          put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
+        } catch {
+          throw new Error('上传被浏览器拦截，通常是 R2 的 CORS 没加当前域名')
+        }
+        if (!put.ok) throw new Error(`上传失败：HTTP ${put.status}`)
+        // 缩略图失败不影响原图
+        const hasThumb = await downscale(file, 480, 0.8)
+          .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
+          .then((r) => r.ok)
+          .catch(() => false)
+        return { imageId: t.imageId, key: t.key, type: t.contentType, hasThumb, ...(await readDimensions(file)) }
+      }),
+    )
+    await completeCharacterUploads(characterId, results)
   }
 
   function upload(fileList: FileList | File[]) {
     setUploadError('')
     const files = Array.from(fileList)
-    if (!character) return setUploadError('先保存人物，再上传参考照')
-    const bad = files.find(
-      (f) => !(UPLOAD_MIME_TYPES as readonly string[]).includes(f.type) || f.size > MAX_UPLOAD_BYTES,
-    )
-    if (bad) return setUploadError(`「${bad.name}」不符合要求：只支持 PNG、JPEG、WebP，单张不超过 20MB`)
     if (!files.length) return
+    const problem = checkFiles(files)
+    if (problem) return setUploadError(problem)
+
+    // 新建人物时先暂存在本地，点「创建人物」时一起传
+    if (!character) {
+      const room = MAX_REFERENCE_IMAGES - pendingFiles.length
+      if (files.length > room) return setUploadError(`最多 ${MAX_REFERENCE_IMAGES} 张参考照`)
+      setPendingFiles((list) => [...list, ...files])
+      return
+    }
 
     setUploading(true)
     startTransition(async () => {
       try {
-        const res = await requestCharacterUploads(
-          character.id,
-          files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
-        )
-        if (!res.tickets) {
-          setUploadError(res.error ?? '签发上传地址失败')
-          return
-        }
-        const results = await Promise.all(
-          res.tickets.map(async (t, i) => {
-            const file = files[i]
-            const put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
-            if (!put.ok) throw new Error(`HTTP ${put.status}`)
-            // 缩略图失败不影响原图
-            const hasThumb = await downscale(file, 480, 0.8)
-              .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
-              .then((r) => r.ok)
-              .catch(() => false)
-            return {
-              imageId: t.imageId,
-              key: t.key,
-              type: t.contentType,
-              hasThumb,
-              ...(await readDimensions(file)),
-            }
-          }),
-        )
-        await completeCharacterUploads(character.id, results)
+        await uploadTo(character.id, files)
         // 签名地址要重新签发，刷新页面拿到
         router.refresh()
       } catch (e) {
@@ -218,7 +253,9 @@ export function CharacterEditor({
 
         <div className="flex items-center gap-3 border-t border-neutral-200 pt-5">
           <button type="button" className="btn-primary" disabled={pending || !name.trim()} onClick={save}>
-            {pending ? '保存中…' : character ? '保存修改' : '创建人物'}
+            {pending
+              ? character ? '保存中…' : pendingFiles.length ? '创建并上传中…' : '创建中…'
+              : character ? '保存修改' : pendingFiles.length ? `创建人物（带 ${pendingFiles.length} 张参考照）` : '创建人物'}
           </button>
           {character && (
             <Link href={`/generate?character=${character.id}`} className="btn">
@@ -246,10 +283,16 @@ export function CharacterEditor({
           </div>
 
           <div className="grid grid-cols-6 gap-3">
-            {images.map((img) => (
+            {images.map((img, i) => (
               <div key={img.id} className="group relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={img.thumbUrl} alt="" className="aspect-[3/4] w-full rounded-md object-cover" />
+                <button
+                  type="button"
+                  className="block w-full cursor-zoom-in"
+                  onClick={() => preview(images.map((x) => ({ url: x.url, caption: x.note || undefined })), i)}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img.thumbUrl} alt="" className="aspect-[3/4] w-full rounded-md object-cover" />
+                </button>
                 <button
                   type="button"
                   onClick={() => removeImage(img.id)}
@@ -332,8 +375,100 @@ export function CharacterEditor({
       )}
 
       {!character && (
-        <p className="text-xs text-neutral-500">先创建人物，再上传参考照。虚构人物可以先用文字生成一张定妆照。</p>
+        <PendingImages
+          files={pendingFiles}
+          onAdd={() => inputRef.current?.click()}
+          onDrop={upload}
+          onRemove={(i) => setPendingFiles((list) => list.filter((_, j) => j !== i))}
+          error={uploadError}
+        />
       )}
+      {!character && (
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept={UPLOAD_MIME_TYPES.join(',')}
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) upload(e.target.files)
+            e.target.value = ''
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** 新建人物时暂存的参考照预览，还没上传 */
+function PendingImages({
+  files,
+  onAdd,
+  onDrop,
+  onRemove,
+  error,
+}: {
+  files: File[]
+  onAdd: () => void
+  onDrop: (files: FileList) => void
+  onRemove: (i: number) => void
+  error: string
+}) {
+  const [previews, setPreviews] = useState<{ file: File; url: string }[]>([])
+  const [dragging, setDragging] = useState(false)
+
+  // 文件变了就重建预览地址，并释放旧的
+  if (previews.length !== files.length || previews.some((p, i) => p.file !== files[i])) {
+    for (const p of previews) URL.revokeObjectURL(p.url)
+    setPreviews(files.map((file) => ({ file, url: URL.createObjectURL(file) })))
+  }
+
+  return (
+    <div className="card p-6">
+      <div className="mb-3">
+        <h2 className="text-sm font-medium">参考照（可选）</h2>
+        <p className="mt-0.5 text-xs text-neutral-500">
+          最多 {MAX_REFERENCE_IMAGES} 张，点「创建人物」时一起上传。没有的话也可以先创建，之后用生成的图当定妆照
+        </p>
+      </div>
+      <div className="grid grid-cols-6 gap-3">
+        {previews.map((p, i) => (
+          <div key={p.url} className="group relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.url} alt="" className="aspect-[3/4] w-full rounded-md object-cover" />
+            <button
+              type="button"
+              onClick={() => onRemove(i)}
+              className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white opacity-0 group-hover:opacity-100"
+              title="移除"
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {files.length < MAX_REFERENCE_IMAGES && (
+          <button
+            type="button"
+            onClick={onAdd}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              onDrop(e.dataTransfer.files)
+            }}
+            className={`flex aspect-[3/4] flex-col items-center justify-center rounded-md border-2 border-dashed text-xs ${
+              dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-300 text-neutral-500 hover:border-neutral-400'
+            }`}
+          >
+            ＋ 选图片
+          </button>
+        )}
+      </div>
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
     </div>
   )
 }

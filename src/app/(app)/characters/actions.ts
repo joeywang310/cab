@@ -11,7 +11,7 @@ import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
 import { MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
 import { deleteObjects, getObjectBytes, headObjectSize, presignUpload, putObject } from '@/lib/storage/r2'
 
-export type CharacterFormState = { error?: string; fieldErrors?: Record<string, string[]> }
+export type CharacterFormState = { error?: string; fieldErrors?: Record<string, string[]>; id?: string }
 export type CharacterUploadTicket = {
   imageId: string
   key: string
@@ -53,7 +53,8 @@ export async function saveCharacter(_prev: CharacterFormState, formData: FormDat
 
   const { data, error } = await supabase.from('characters').insert(row).select('id').single()
   if (error) return { error: `保存失败：${error.message}` }
-  redirect(`/characters/${data.id}`)
+  // 不在这里跳转：页面要先把选好的参考照传上去，再自己跳到人物页
+  return { id: data.id as string }
 }
 
 export async function deleteCharacter(characterId: string) {

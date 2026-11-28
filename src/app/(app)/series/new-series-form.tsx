@@ -4,8 +4,16 @@ import { useActionState, useState, useTransition } from 'react'
 import type { Character } from '@/lib/characters/types'
 import type { Connector } from '@/lib/connectors/types'
 import { IMAGE_SIZES } from '@/lib/generation/types'
-import { DEFAULT_SHOTS, MAX_SHOTS, MIN_SHOTS, composeShotPrompt, type Shot } from '@/lib/series/plan'
+import {
+  DEFAULT_SHOTS,
+  MAX_SHOTS,
+  MIN_SHOTS,
+  composeShotPrompt,
+  type Shot,
+  type ThemeFromImage,
+} from '@/lib/series/plan'
 import { createSeries, planShots, type CreateSeriesState } from './actions'
+import { ReferencePanel } from './reference-panel'
 
 function FieldError({ errors }: { errors?: string[] }) {
   return errors?.length ? <p className="field-error">{errors[0]}</p> : null
@@ -15,11 +23,13 @@ export function NewSeriesForm({
   characters,
   imageConnectors,
   textConnectors,
+  visionConnectors,
   initialCharacterId,
 }: {
   characters: Character[]
   imageConnectors: Connector[]
   textConnectors: Connector[]
+  visionConnectors: Connector[]
   initialCharacterId?: string
 }) {
   const [state, formAction, pending] = useActionState<CreateSeriesState, FormData>(createSeries, {})
@@ -34,6 +44,9 @@ export function NewSeriesForm({
   const [shots, setShots] = useState<Shot[]>([])
   const [planError, setPlanError] = useState('')
   const [planning, startPlanning] = useTransition()
+  // 从参考照拆出来的第 1 张分镜；规划时固定放在第一个
+  const [firstShot, setFirstShot] = useState('')
+  const [notice, setNotice] = useState('')
 
   const character = characters.find((c) => c.id === characterId)
   const connector = imageConnectors.find((c) => c.id === connectorId)
@@ -48,14 +61,19 @@ export function NewSeriesForm({
     filledShots.length < MIN_SHOTS && `分镜还不到 ${MIN_SHOTS} 张，先点「AI 规划分镜」或手动添加`,
   ].filter((x): x is string => Boolean(x))
 
-  function plan() {
+  /** 规划分镜。传参是因为识图回来时 state 还没更新，要直接用新值 */
+  function plan(override?: { theme: string; firstShot: string }) {
+    const useTheme = override?.theme ?? theme
+    const useFirst = override?.firstShot ?? firstShot
+    if (!useTheme.trim() || !planConnectorId) return
     setPlanError('')
     startPlanning(async () => {
       const res = await planShots({
         connectorId: planConnectorId,
-        theme,
+        theme: useTheme,
         characterId: characterId || undefined,
         count,
+        ...(useFirst.trim() && { firstShot: useFirst.trim() }),
       })
       if (res.error) {
         setPlanError(res.error)
@@ -66,10 +84,21 @@ export function NewSeriesForm({
       // 名称没填时用本组设定的第一句，省得因为漏填一个输入框卡住
       setTitle((current) => {
         if (current.trim()) return current
-        const first = theme.trim().split(/[\n。，,]/).map((x) => x.trim()).filter(Boolean)[0] ?? ''
+        const first = useTheme.trim().split(/[\n。，,]/).map((x) => x.trim()).filter(Boolean)[0] ?? ''
         return first.length > 20 ? first.slice(0, 20) : first
       })
     })
+  }
+
+  /** 参考照识图完成：填设定和名称，然后直接规划分镜 */
+  function applyReference(result: ThemeFromImage) {
+    if (theme.trim() && theme.trim() !== result.theme && !confirm('用参考照的识图结果覆盖现在的本组设定吗？')) return
+    setTheme(result.theme)
+    setFirstShot(result.shot)
+    if (!title.trim()) setTitle(result.title)
+    setNotice('已从参考照填好本组设定，正在规划分镜…')
+    if (planConnectorId) plan({ theme: result.theme, firstShot: result.shot })
+    else setNotice('已从参考照填好本组设定。没有文本连接器，分镜需要手动添加')
   }
 
   function updateShot(i: number, text: string) {
@@ -89,6 +118,8 @@ export function NewSeriesForm({
       <input type="hidden" name="shots" value={JSON.stringify(filledShots)} />
 
       <div className="flex flex-col gap-6">
+        <ReferencePanel visionConnectors={visionConnectors} onResult={applyReference} busy={planning} />
+
         <div className="card flex flex-col gap-5 p-6">
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -135,6 +166,15 @@ export function NewSeriesForm({
               placeholder="米色针织开衫配白色长裙，午后的日式咖啡馆，木质桌椅，窗边自然光，胶片质感，暖色调，9:16 竖版"
             />
             <p className="hint">写服装、场景、光线、风格、画幅。动作和景别不用写，交给每张的分镜</p>
+            {firstShot && (
+              <p className="mt-1 flex items-start gap-2 text-xs text-neutral-600">
+                <span className="shrink-0 rounded bg-neutral-100 px-1.5">第 1 张</span>
+                <span className="min-w-0 flex-1">按参考照：{firstShot}</span>
+                <button type="button" className="shrink-0 text-neutral-400 hover:text-red-600" onClick={() => setFirstShot('')}>
+                  不固定
+                </button>
+              </p>
+            )}
             <FieldError errors={errors.theme} />
           </div>
 
@@ -168,12 +208,14 @@ export function NewSeriesForm({
               type="button"
               className="btn-primary"
               disabled={planning || !theme.trim() || !planConnectorId}
-              onClick={plan}
+              onClick={() => plan()}
             >
               {planning ? '规划中…' : shots.length ? '重新规划' : 'AI 规划分镜'}
             </button>
           </div>
           {planError && <p className="text-sm text-red-600">{planError}</p>}
+          {!planError && notice && planning && <p className="text-sm text-neutral-500">{notice}</p>}
+          {!planError && notice && !planning && !shots.length && <p className="text-sm text-neutral-500">{notice}</p>}
         </div>
 
         {shots.length > 0 && (

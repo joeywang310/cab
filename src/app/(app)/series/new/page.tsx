@@ -12,7 +12,7 @@ export default function NewSeriesPage(props: PageProps<'/series/new'>) {
     <div className="max-w-6xl">
       <h1 className="mb-1 text-xl font-semibold">新建套图</h1>
       <p className="mb-6 text-sm text-neutral-500">
-        写好本组设定，让 AI 规划每张的景别和动作，确认后所有分镜同时生成
+        上传一张参考照让 AI 拆出风格，或者自己写本组设定，再让 AI 规划每张的景别和动作
       </p>
       <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
         <Form searchParams={props.searchParams} />
@@ -31,6 +31,7 @@ async function Form({ searchParams }: { searchParams: PageProps<'/series/new'>['
       // 套图要批量调 API，手动连接器不行
       imageConnectors={enabled.filter((c) => c.capabilities.includes('image') && getDriver(c.driver).generateImage)}
       textConnectors={enabled.filter((c) => c.capabilities.includes('text') && getDriver(c.driver).generateText)}
+      visionConnectors={enabled.filter((c) => c.capabilities.includes('vision') && getDriver(c.driver).describeImage)}
       initialCharacterId={typeof character === 'string' ? character : undefined}
     />
   )

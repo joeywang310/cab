@@ -2,7 +2,7 @@ import 'server-only'
 import { requireOwner } from '@/lib/auth'
 import { presignRead } from '@/lib/storage/r2'
 import { extensionFor } from './keys'
-import { RUNNING_TIMEOUT_MS, type Asset, type GalleryItem, type Job } from './types'
+import { RUNNING_TIMEOUT_MS, SERIES_TIMEOUT_MS, type Asset, type GalleryItem, type Job } from './types'
 
 export type AssetRow = {
   id: string
@@ -41,7 +41,7 @@ export async function toAsset(row: AssetRow, index: number): Promise<Asset> {
   }
 }
 
-const JOB_COLUMNS = `id, connector_id, connector_name, driver, template_id, template_version, prompt, variables,
+const JOB_COLUMNS = `id, connector_id, connector_name, driver, template_id, template_version, series_id, prompt, variables,
   params, status, error, created_at, completed_at,
   connector:ai_connectors(config),
   assets(id, job_id, type, source, r2_key, thumb_key, mime_type, size_bytes, width, height, created_at)`
@@ -53,6 +53,7 @@ type JobRow = {
   driver: string
   template_id: string | null
   template_version: number | null
+  series_id: string | null
   prompt: string
   variables: Record<string, string>
   params: Job['params']
@@ -74,6 +75,7 @@ async function toJob(row: JobRow): Promise<Job> {
     connectorWebsite: row.connector?.config?.website ?? null,
     templateId: row.template_id,
     templateVersion: row.template_version,
+    seriesId: row.series_id,
     prompt: row.prompt,
     variables: row.variables ?? {},
     params: row.params ?? {},
@@ -90,11 +92,23 @@ async function toJob(row: JobRow): Promise<Job> {
  * 读取时把超时的任务标记为失败，用户可以重试。
  */
 export async function expireStaleJobs(supabase: Awaited<ReturnType<typeof requireOwner>>['supabase']) {
-  await supabase
-    .from('generation_jobs')
-    .update({ status: 'failed', error: '生成超时（超过 6 分钟没有结果），可以重试' })
-    .eq('status', 'running')
-    .lt('updated_at', new Date(Date.now() - RUNNING_TIMEOUT_MS).toISOString())
+  const now = Date.now()
+  await Promise.all([
+    // 单张生成：6 分钟
+    supabase
+      .from('generation_jobs')
+      .update({ status: 'failed', error: '生成超时（超过 6 分钟没有结果），可以重试' })
+      .eq('status', 'running')
+      .is('series_id', null)
+      .lt('updated_at', new Date(now - RUNNING_TIMEOUT_MS).toISOString()),
+    // 套图：20 分钟
+    supabase
+      .from('generation_jobs')
+      .update({ status: 'failed', error: '生成超时（超过 20 分钟没有结果），可以重新生成' })
+      .eq('status', 'running')
+      .not('series_id', 'is', null)
+      .lt('updated_at', new Date(now - SERIES_TIMEOUT_MS).toISOString()),
+  ])
 }
 
 export async function listJobs(limit = 30): Promise<Job[]> {
