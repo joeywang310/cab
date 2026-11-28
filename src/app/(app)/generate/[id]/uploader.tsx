@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
+import { FileDrop } from '@/components/file-drop'
 import { MAX_FILES_PER_UPLOAD, MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
 import { downscale, readDimensions } from '@/lib/image-client'
 import { completeUploads, requestUploads } from '../actions'
@@ -11,9 +12,7 @@ type Item = { name: string; state: 'uploading' | 'done' | 'error'; message?: str
 export function Uploader({ jobId }: { jobId: string }) {
   const [items, setItems] = useState<Item[]>([])
   const [error, setError] = useState('')
-  const [dragging, setDragging] = useState(false)
   const [pending, startTransition] = useTransition()
-  const inputRef = useRef<HTMLInputElement>(null)
 
   function upload(fileList: FileList | File[]) {
     setError('')
@@ -78,38 +77,10 @@ export function Uploader({ jobId }: { jobId: string }) {
 
   return (
     <div>
-      <div
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault()
-          setDragging(false)
-          upload(e.dataTransfer.files)
-        }}
-        onPaste={(e) => upload(Array.from(e.clipboardData.files))}
-        onClick={() => inputRef.current?.click()}
-        tabIndex={0}
-        className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-sm outline-none ${
-          dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-300 text-neutral-500 hover:border-neutral-400'
-        }`}
-      >
+      <FileDrop multiple disabled={pending} onFiles={upload} className="flex flex-col items-center justify-center p-8 text-sm">
         <p>{pending ? '上传中…' : '把生成好的图片拖到这里，或点击选择，也可以粘贴'}</p>
         <p className="mt-1 text-xs text-neutral-400">PNG / JPEG / WebP，单张 20MB 以内，一次最多 {MAX_FILES_PER_UPLOAD} 张</p>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept={UPLOAD_MIME_TYPES.join(',')}
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) upload(e.target.files)
-            e.target.value = ''
-          }}
-        />
-      </div>
+      </FileDrop>
       {items.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 text-xs">
           {items.map((it, i) => (

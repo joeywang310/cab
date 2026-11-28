@@ -9,6 +9,7 @@ import {
   type TemplateVariable,
   type TemplateVersion,
 } from '@/lib/prompts/template'
+import { useConfirm } from '@/components/confirm'
 import type { Connector } from '@/lib/connectors/types'
 import type { DescribeResult } from '@/lib/prompts/describe'
 import { formatTime } from '@/lib/format'
@@ -30,6 +31,7 @@ export function TemplateEditor({
   visionConnectors: Connector[]
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(saveTemplate, {})
+  const confirm = useConfirm()
   const [content, setContent] = useState(template?.content ?? '')
   const [defs, setDefs] = useState<TemplateVariable[]>(template?.variables ?? [])
   const [testValues, setTestValues] = useState<Record<string, string>>({})
@@ -66,14 +68,19 @@ export function TemplateEditor({
   }
 
   /** 名称、标签、说明、提示词四项一起填。已有内容会被覆盖，先确认一次 */
-  function applyDescribe(r: DescribeResult, mode: 'template' | 'prompt') {
+  async function applyDescribe(r: DescribeResult, mode: 'template' | 'prompt') {
     const filled = [
       name.trim() && '名称',
       tags.trim() && '标签',
       description.trim() && '说明',
       content.trim() && '提示词',
     ].filter(Boolean)
-    if (filled.length && !confirm(`用 AI 结果覆盖已填写的${filled.join('、')}？`)) return
+    if (
+      filled.length &&
+      !(await confirm({ title: '用 AI 结果覆盖？', description: `已填写的${filled.join('、')}会被替换。`, confirmText: '覆盖' }))
+    ) {
+      return
+    }
 
     // AI 某项没给出时保留原值
     if (r.name) setName(r.name)
@@ -85,8 +92,13 @@ export function TemplateEditor({
     setShowDescribe(false)
   }
 
-  function loadVersion(v: TemplateVersion) {
-    if (!confirm(`把 v${v.version} 的内容载入编辑器？保存后会生成新版本。`)) return
+  async function loadVersion(v: TemplateVersion) {
+    const ok = await confirm({
+      title: `载入 v${v.version} 的内容？`,
+      description: '编辑器里现在的提示词会被替换。保存后会生成一个新版本，历史版本不受影响。',
+      confirmText: '载入',
+    })
+    if (!ok) return
     setContent(v.content)
     setDefs(v.variables)
     setLoadedVersion(v.version)
@@ -260,7 +272,12 @@ export function TemplateEditor({
                 type="button"
                 className="btn-danger ml-auto"
                 onClick={async () => {
-                  if (confirm(`删除模版「${template.name}」及其全部历史版本？`)) await deleteTemplate(template.id)
+                  const ok = await confirm({
+                    title: `删除模版「${template.name}」？`,
+                    description: '全部历史版本会一起删除，不能恢复。',
+                    destructive: true,
+                  })
+                  if (ok) await deleteTemplate(template.id)
                 }}
               >
                 删除

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { useConfirm } from '@/components/confirm'
 import { usePreview, type PreviewImage } from '@/components/image-preview'
 import type { Series, ShotCell } from '@/lib/series/repo'
 import { deleteSeries, regenerateShot } from '../actions'
@@ -180,15 +181,20 @@ function Cell({ seriesId, cell, gallery }: { seriesId: string; cell: ShotCell; g
 }
 
 export function DeleteSeriesButton({ id, title }: { id: string; title: string }) {
+  const confirm = useConfirm()
   const [pending, startTransition] = useTransition()
   return (
     <button
       type="button"
       className="btn-danger"
       disabled={pending}
-      onClick={() => {
-        if (!confirm(`删除套图「${title}」？这组生成的所有图片会一起删掉`)) return
-        startTransition(() => deleteSeries(id))
+      onClick={async () => {
+        const ok = await confirm({
+          title: `删除套图「${title}」？`,
+          description: '这组生成的所有图片会一起删掉，不能恢复。',
+          destructive: true,
+        })
+        if (ok) startTransition(() => deleteSeries(id))
       }}
     >
       {pending ? '删除中…' : '删除套图'}

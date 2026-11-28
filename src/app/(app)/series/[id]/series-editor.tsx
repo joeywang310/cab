@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import { useConfirm } from '@/components/confirm'
 import type { Connector } from '@/lib/connectors/types'
 import { MAX_SHOTS, MIN_SHOTS } from '@/lib/series/plan'
 import type { Series } from '@/lib/series/repo'
@@ -22,13 +24,13 @@ export function SeriesEditor({
   imageConnectors: Connector[]
 }) {
   const router = useRouter()
+  const confirm = useConfirm()
   const [open, setOpen] = useState(false)
   // fromIndex 记录这一条来自原来的第几个分镜，改张数时靠它把原来的图带过来
   const [shots, setShots] = useState<{ text: string; fromIndex: number | null }[]>(
     series.cells.map((c) => ({ text: c.shot, fromIndex: c.index })),
   )
   const [dirty, setDirty] = useState(false)
-  const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const [planConnectorId, setPlanConnectorId] = useState(textConnectors[0]?.id ?? '')
@@ -54,13 +56,12 @@ export function SeriesEditor({
    */
   async function replan() {
     setError('')
-    setMessage('')
-    if (
-      !confirm(
-        `让 AI 按本组设定重新规划 ${planCount} 个分镜？现有分镜文字会被覆盖，图先保留，需要的话再重新生成`,
-      )
-    )
-      return
+    const ok = await confirm({
+      title: `让 AI 重新规划 ${planCount} 个分镜？`,
+      description: '现有的分镜文字会被覆盖。已经生成的图先保留，需要的话再重新生成。',
+      confirmText: '重新规划',
+    })
+    if (!ok) return
 
     setPlanning(true)
     try {
@@ -82,7 +83,7 @@ export function SeriesEditor({
         })),
       )
       setDirty(true)
-      setMessage('分镜已重新规划，确认无误后点「只保存」或「全部重新生成」')
+      toast.success('分镜已重新规划', { description: '确认无误后点「只保存」或「全部重新生成」' })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -93,7 +94,6 @@ export function SeriesEditor({
   /** 保存出图设置，不动图 */
   function saveSettings() {
     setError('')
-    setMessage('')
     startTransition(async () => {
       try {
         await updateSeriesSettings({
@@ -102,7 +102,7 @@ export function SeriesEditor({
           ...(model.trim() && { model: model.trim() }),
           ...(size && { size: size as (typeof IMAGE_SIZES)[number] }),
         })
-        setMessage('出图设置已保存，之后单张重新生成也按这个模型')
+        toast.success('出图设置已保存', { description: '之后单张重新生成也按这个模型' })
         router.refresh()
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
@@ -111,14 +111,23 @@ export function SeriesEditor({
   }
 
   /** 用当前选的模型重新生成；分镜有改动时先保存分镜 */
-  function regenerateWithSettings(mode: 'missing' | 'all') {
+  async function regenerateWithSettings(mode: 'missing' | 'all') {
     setError('')
-    setMessage('')
     if (!model.trim() && !connector?.models.image) {
       setError('还没填模型，选一个连接器或手动填模型名')
       return
     }
-    if (mode === 'all' && !confirm(`用「${model.trim() || connector?.models.image}」重新生成全部 ${series.cells.length} 张？旧图会保留，可以在格子里切换`)) {
+    if (
+      mode === 'all' &&
+      !(await confirm({
+        title: `重新生成全部 ${series.cells.length} 张？`,
+        description: [
+          `使用模型「${model.trim() || connector?.models.image}」。`,
+          '旧图会保留，可以在格子里切换回去。',
+        ],
+        confirmText: '全部重新生成',
+      }))
+    ) {
       return
     }
     startTransition(async () => {
@@ -142,7 +151,7 @@ export function SeriesEditor({
           ...(model.trim() && { model: model.trim() }),
           ...(size && { size: size as (typeof IMAGE_SIZES)[number] }),
         })
-        setMessage(mode === 'all' ? '已开始按新模型重新生成全部' : `已开始生成缺图的 ${missing} 张`)
+        toast.success(mode === 'all' ? '已开始全部重新生成' : `已开始生成缺图的 ${missing} 张`)
         router.refresh()
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
@@ -153,34 +162,39 @@ export function SeriesEditor({
   function edit(i: number, text: string) {
     setShots((list) => list.map((x, j) => (j === i ? { ...x, text } : x)))
     setDirty(true)
-    setMessage('')
   }
 
   function remove(i: number) {
     if (shots.length <= MIN_SHOTS) return
     setShots((list) => list.filter((_, j) => j !== i))
     setDirty(true)
-    setMessage('')
   }
 
   function add() {
     if (shots.length >= MAX_SHOTS) return
     setShots((list) => [...list, { text: '', fromIndex: null }])
     setDirty(true)
-    setMessage('')
   }
 
   /** 只保存分镜文字和数量，不触发生成 */
-  function save() {
+  async function save() {
     setError('')
-    setMessage('')
     const filled = shots.filter((s) => s.text.trim())
     if (filled.length < MIN_SHOTS) return setError(`至少要 ${MIN_SHOTS} 个分镜`)
 
     // 删掉的分镜（包括删一个又加一个的情况）会连同它生成的图一起清理
     const kept = new Set(shots.map((s) => s.fromIndex))
     const removedCount = series.cells.filter((c) => !kept.has(c.index)).length
-    if (removedCount && !confirm(`删掉的 ${removedCount} 个分镜，它生成过的图片会一起删除，确定吗？`)) return
+    if (
+      removedCount &&
+      !(await confirm({
+        title: `删掉 ${removedCount} 个分镜？`,
+        description: '这些分镜生成过的图片会一起删除，不能恢复。',
+        destructive: true,
+      }))
+    ) {
+      return
+    }
 
     startTransition(async () => {
       try {
@@ -189,7 +203,7 @@ export function SeriesEditor({
           shots: filled.map((s) => ({ shot: s.text.trim(), fromIndex: s.fromIndex })),
         })
         setDirty(false)
-        setMessage('分镜已保存')
+        toast.success('分镜已保存')
         router.refresh()
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
@@ -370,7 +384,6 @@ export function SeriesEditor({
       )}
 
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-      {message && <p className="mt-2 text-sm text-green-700">{message}</p>}
     </div>
   )
 }

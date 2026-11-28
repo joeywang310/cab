@@ -2,9 +2,12 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
 import type { Character, CharacterImage } from '@/lib/characters/types'
 import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
+import { toast } from 'sonner'
+import { useConfirm } from '@/components/confirm'
+import { FileDrop } from '@/components/file-drop'
 import { usePreview } from '@/components/image-preview'
 import type { Connector } from '@/lib/connectors/types'
 import { MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
@@ -33,6 +36,7 @@ export function CharacterEditor({
 }) {
   const router = useRouter()
   const preview = usePreview()
+  const confirm = useConfirm()
   const [state, setState] = useState<CharacterFormState>({})
   const [pending, startTransition] = useTransition()
   const [name, setName] = useState(character?.name ?? '')
@@ -46,8 +50,6 @@ export function CharacterEditor({
   const [uploadError, setUploadError] = useState('')
   const [describeConnectorId, setDescribeConnectorId] = useState(visionConnectors[0]?.id ?? '')
   const [describing, setDescribing] = useState('')
-  const [dragging, setDragging] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
 
   const errors = state.fieldErrors ?? {}
 
@@ -73,7 +75,9 @@ export function CharacterEditor({
           try {
             await uploadTo(result.id, pendingFiles)
           } catch (e) {
-            alert(`人物已创建，但参考照上传失败：${e instanceof Error ? e.message : String(e)}。到人物页重新上传即可`)
+            toast.error('人物已创建，但参考照上传失败', {
+              description: `${e instanceof Error ? e.message : String(e)}。到人物页重新上传即可`,
+            })
           }
         }
         router.push(`/characters/${result.id}`)
@@ -147,8 +151,8 @@ export function CharacterEditor({
     })
   }
 
-  function removeImage(id: string) {
-    if (!confirm('删除这张参考照？')) return
+  async function removeImage(id: string) {
+    if (!(await confirm({ title: '删除这张参考照？', description: '删除后不能恢复。', destructive: true }))) return
     startTransition(async () => {
       try {
         await deleteCharacterImage(id)
@@ -315,38 +319,16 @@ export function CharacterEditor({
             ))}
 
             {images.length < MAX_REFERENCE_IMAGES && (
-              <button
-                type="button"
-                onClick={() => inputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  setDragging(true)
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  setDragging(false)
-                  upload(e.dataTransfer.files)
-                }}
-                className={`flex aspect-[3/4] flex-col items-center justify-center rounded-md border-2 border-dashed text-xs ${
-                  dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-300 text-neutral-500 hover:border-neutral-400'
-                }`}
+              <FileDrop
+                multiple
+                disabled={uploading}
+                onFiles={upload}
+                className="flex aspect-[3/4] flex-col items-center justify-center text-xs"
               >
                 {uploading ? '上传中…' : '＋ 上传'}
-              </button>
+              </FileDrop>
             )}
           </div>
-          <input
-            ref={inputRef}
-            type="file"
-            multiple
-            accept={UPLOAD_MIME_TYPES.join(',')}
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) upload(e.target.files)
-              e.target.value = ''
-            }}
-          />
           {uploadError && <p className="mt-2 text-sm text-red-600">{uploadError}</p>}
 
           {recentImages.length > 0 && (
@@ -377,23 +359,9 @@ export function CharacterEditor({
       {!character && (
         <PendingImages
           files={pendingFiles}
-          onAdd={() => inputRef.current?.click()}
-          onDrop={upload}
+          onFiles={upload}
           onRemove={(i) => setPendingFiles((list) => list.filter((_, j) => j !== i))}
           error={uploadError}
-        />
-      )}
-      {!character && (
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept={UPLOAD_MIME_TYPES.join(',')}
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) upload(e.target.files)
-            e.target.value = ''
-          }}
         />
       )}
     </div>
@@ -403,19 +371,16 @@ export function CharacterEditor({
 /** 新建人物时暂存的参考照预览，还没上传 */
 function PendingImages({
   files,
-  onAdd,
-  onDrop,
+  onFiles,
   onRemove,
   error,
 }: {
   files: File[]
-  onAdd: () => void
-  onDrop: (files: FileList) => void
+  onFiles: (files: File[]) => void
   onRemove: (i: number) => void
   error: string
 }) {
   const [previews, setPreviews] = useState<{ file: File; url: string }[]>([])
-  const [dragging, setDragging] = useState(false)
 
   // 文件变了就重建预览地址，并释放旧的
   if (previews.length !== files.length || previews.some((p, i) => p.file !== files[i])) {
@@ -447,25 +412,13 @@ function PendingImages({
           </div>
         ))}
         {files.length < MAX_REFERENCE_IMAGES && (
-          <button
-            type="button"
-            onClick={onAdd}
-            onDragOver={(e) => {
-              e.preventDefault()
-              setDragging(true)
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault()
-              setDragging(false)
-              onDrop(e.dataTransfer.files)
-            }}
-            className={`flex aspect-[3/4] flex-col items-center justify-center rounded-md border-2 border-dashed text-xs ${
-              dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-300 text-neutral-500 hover:border-neutral-400'
-            }`}
+          <FileDrop
+            multiple
+            onFiles={onFiles}
+            className="flex aspect-[3/4] flex-col items-center justify-center text-xs"
           >
             ＋ 选图片
-          </button>
+          </FileDrop>
         )}
       </div>
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}

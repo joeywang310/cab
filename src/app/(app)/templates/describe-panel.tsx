@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
+import { FileDrop } from '@/components/file-drop'
 import type { Connector } from '@/lib/connectors/types'
 import type { DescribeLanguage, DescribeResult } from '@/lib/prompts/describe'
 import { blobToDataUrl, downscale } from '@/lib/image-client'
@@ -33,7 +34,6 @@ export function DescribePanel({
   const [result, setResult] = useState<DescribeResult | null>(null)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
-  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
 
@@ -103,16 +103,10 @@ export function DescribePanel({
       </div>
 
       <div className="grid grid-cols-[200px_minmax(0,1fr)] gap-4">
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault()
-            const f = e.dataTransfer.files[0]
-            if (f) void pick(f)
-          }}
-          className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-md border-2 border-dashed border-neutral-300 text-xs text-neutral-500 hover:border-neutral-400"
+        <FileDrop
+          accept={ACCEPT}
+          onFiles={([f]) => void pick(f)}
+          className="flex aspect-[3/4] items-center justify-center overflow-hidden text-xs"
         >
           {preview ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -120,18 +114,7 @@ export function DescribePanel({
           ) : (
             <span className="px-4 text-center leading-relaxed">点击选择、拖入或直接粘贴（⌘V）一张参考图</span>
           )}
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept={ACCEPT.join(',')}
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) void pick(f)
-            e.target.value = ''
-          }}
-        />
+        </FileDrop>
 
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex items-center gap-2">

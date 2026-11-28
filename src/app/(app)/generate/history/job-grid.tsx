@@ -2,12 +2,14 @@
 
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
+import { useConfirm } from '@/components/confirm'
 import { formatTime } from '@/lib/format'
 import { JOB_STATUS_LABELS, type Job } from '@/lib/generation/types'
 import { deleteJobs } from '../actions'
 
 /** 生成记录网格：每张卡片右上角能删，进入选择模式后可以批量删 */
 export function JobGrid({ jobs }: { jobs: Job[] }) {
+  const confirm = useConfirm()
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // 已提交删除的先藏起来，不用等刷新
@@ -17,15 +19,18 @@ export function JobGrid({ jobs }: { jobs: Job[] }) {
 
   const visible = jobs.filter((j) => !removed.has(j.id))
 
-  function remove(ids: string[]) {
+  async function remove(ids: string[]) {
     const imageCount = jobs.filter((j) => ids.includes(j.id)).reduce((n, j) => n + j.assets.length, 0)
     const inSeries = jobs.filter((j) => ids.includes(j.id) && j.seriesId).length
-    const lines = [
-      ids.length === 1 ? '删除这条生成记录？' : `删除选中的 ${ids.length} 条生成记录？`,
-      imageCount ? `${imageCount} 张图片会从存储里一起删掉，不能恢复。` : '',
-      inSeries ? `其中 ${inSeries} 条属于套图，删掉后对应的分镜格子会变回没有图。` : '',
-    ]
-    if (!confirm(lines.filter(Boolean).join('\n'))) return
+    const ok = await confirm({
+      title: ids.length === 1 ? '删除这条生成记录？' : `删除选中的 ${ids.length} 条生成记录？`,
+      description: [
+        imageCount ? `${imageCount} 张图片会从存储里一起删掉，不能恢复。` : '',
+        inSeries ? `其中 ${inSeries} 条属于套图，删掉后对应的分镜格子会变回没有图。` : '',
+      ].filter(Boolean),
+      destructive: true,
+    })
+    if (!ok) return
 
     setError('')
     setRemoved((s) => new Set([...s, ...ids]))

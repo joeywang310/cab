@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { FileDrop } from '@/components/file-drop'
 import { usePreview } from '@/components/image-preview'
 import type { Connector } from '@/lib/connectors/types'
 import { UPLOAD_MIME_TYPES } from '@/lib/generation/types'
@@ -27,7 +28,6 @@ export function ReferencePanel({
   const [image, setImage] = useState<{ url: string; dataUrl: string } | null>(null)
   const [describing, setDescribing] = useState(false)
   const [error, setError] = useState('')
-  const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // 换图或卸载时释放本地预览地址
@@ -85,34 +85,30 @@ export function ReferencePanel({
       </div>
 
       <div className="flex gap-4">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => (image ? preview([{ url: image.url, caption: '参考照' }]) : inputRef.current?.click())}
-          onKeyDown={(e) => e.key === 'Enter' && inputRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setDragging(false)
-            pick(e.dataTransfer.files[0])
-          }}
-          onPaste={(e) => pick(e.clipboardData.files[0])}
-          className={`relative flex aspect-[3/4] w-36 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border-2 border-dashed text-center text-xs ${
-            dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-300 text-neutral-500 hover:border-neutral-400'
-          }`}
-        >
+        <div className="relative w-36 shrink-0">
           {image ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={image.url} alt="参考照" className="h-full w-full object-cover" />
+            <button
+              type="button"
+              className="block aspect-[3/4] w-full cursor-zoom-in overflow-hidden rounded-md border border-neutral-200"
+              onClick={() => preview([{ url: image.url, caption: '参考照' }])}
+              title="点击放大"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image.url} alt="参考照" className="h-full w-full object-cover" />
+            </button>
           ) : (
-            <span className="px-2">点击、拖入或粘贴一张照片</span>
+            <FileDrop
+              disabled={describing || busy}
+              onFiles={([f]) => pick(f)}
+              className="flex aspect-[3/4] w-full items-center justify-center text-center text-xs"
+            >
+              <span className="px-2">点击、拖入或粘贴一张照片</span>
+            </FileDrop>
           )}
           {describing && (
-            <span className="absolute inset-0 flex items-center justify-center bg-white/80 text-neutral-700">识图中…</span>
+            <span className="absolute inset-0 flex items-center justify-center rounded-md bg-white/80 text-xs text-neutral-700">
+              识图中…
+            </span>
           )}
         </div>
 

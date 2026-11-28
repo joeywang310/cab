@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { signOut } from '@/app/login/actions'
+import { ConfirmProvider } from '@/components/confirm'
 import { ImagePreviewProvider } from '@/components/image-preview'
+import { Toaster } from '@/components/ui/sonner'
 
 const NAV = [
   { href: '/generate', label: '生成图片' },
@@ -41,7 +43,10 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
         </form>
       </aside>
       <main className="flex-1 p-8">
-        <ImagePreviewProvider>{children}</ImagePreviewProvider>
+        <ConfirmProvider>
+          <ImagePreviewProvider>{children}</ImagePreviewProvider>
+        </ConfirmProvider>
+        <Toaster position="top-center" richColors closeButton />
       </main>
     </div>
   )

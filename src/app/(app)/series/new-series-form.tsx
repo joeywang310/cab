@@ -14,6 +14,7 @@ import {
 } from '@/lib/series/plan'
 import { createSeries, planShots, type CreateSeriesState } from './actions'
 import { ReferencePanel } from './reference-panel'
+import { useConfirm } from '@/components/confirm'
 
 function FieldError({ errors }: { errors?: string[] }) {
   return errors?.length ? <p className="field-error">{errors[0]}</p> : null
@@ -33,6 +34,7 @@ export function NewSeriesForm({
   initialCharacterId?: string
 }) {
   const [state, formAction, pending] = useActionState<CreateSeriesState, FormData>(createSeries, {})
+  const confirm = useConfirm()
   const [title, setTitle] = useState('')
   const [characterId, setCharacterId] = useState(
     characters.some((c) => c.id === initialCharacterId) ? initialCharacterId! : '',
@@ -91,8 +93,14 @@ export function NewSeriesForm({
   }
 
   /** 参考照识图完成：填设定和名称，然后直接规划分镜 */
-  function applyReference(result: ThemeFromImage) {
-    if (theme.trim() && theme.trim() !== result.theme && !confirm('用参考照的识图结果覆盖现在的本组设定吗？')) return
+  async function applyReference(result: ThemeFromImage) {
+    if (
+      theme.trim() &&
+      theme.trim() !== result.theme &&
+      !(await confirm({ title: '覆盖本组设定？', description: '用参考照的识图结果替换现在写的本组设定。', confirmText: '覆盖' }))
+    ) {
+      return
+    }
     setTheme(result.theme)
     setFirstShot(result.shot)
     if (!title.trim()) setTitle(result.title)
