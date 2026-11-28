@@ -1,24 +1,15 @@
 import 'server-only'
-import { cookies } from 'next/headers'
-import { createServerClient } from '@supabase/ssr'
+import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { env } from '@/lib/env'
 
-export async function createClient() {
-  const cookieStore = await cookies()
-  const { NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY } = env()
-
-  return createServerClient(NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
-    cookies: {
-      getAll: () => cookieStore.getAll(),
-      setAll(cookiesToSet) {
-        try {
-          for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options)
-          }
-        } catch {
-          // Server Component 里不能写 cookie，会话刷新交给 proxy.ts
-        }
-      },
-    },
+/**
+ * 服务端专用的 Supabase 客户端，用 service role key。
+ * 用自建用户体系后不再有 Supabase 会话，RLS 里 auth.uid() 是空的，
+ * 所有读写都在服务端完成，页面和 Server Action 里必须先过 requireOwner()。
+ */
+export function createClient() {
+  const { NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = env()
+  return createSupabaseClient(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
   })
 }

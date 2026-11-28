@@ -27,6 +27,12 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             </Link>
           ))}
         </nav>
+        <Link
+          href="/account"
+          className="mt-2 rounded-md px-3 py-2 text-sm text-neutral-500 hover:bg-neutral-100"
+        >
+          账号
+        </Link>
         <form action={signOut}>
           <button className="w-full rounded-md px-3 py-2 text-left text-sm text-neutral-500 hover:bg-neutral-100">
             退出登录

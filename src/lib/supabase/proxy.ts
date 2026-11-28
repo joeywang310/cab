@@ -1,39 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { createServerClient } from '@supabase/ssr'
 
-// /api/health 不登录也能访问，部署后用来排查环境
-const PUBLIC_PATHS = ['/login', '/auth', '/api/health']
+const PUBLIC_PATHS = ['/login', '/api/health']
+const SESSION_COOKIE = 'cab_session'
 
-/** 刷新 Supabase 会话 cookie，未登录时跳转到登录页 */
-export async function updateSession(request: NextRequest) {
-  let response = NextResponse.next({ request })
+/**
+ * 只做「有没有 cookie」这种廉价判断，真正的校验在 requireOwner()。
+ * 这里不查数据库：中间件跑在每个请求上，查库会拖慢所有页面。
+ */
+export function updateSession(request: NextRequest) {
+  const { pathname } = request.nextUrl
+  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) return NextResponse.next()
+  if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next()
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    {
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll(cookiesToSet) {
-          for (const { name, value } of cookiesToSet) request.cookies.set(name, value)
-          response = NextResponse.next({ request })
-          for (const { name, value, options } of cookiesToSet) {
-            response.cookies.set(name, value, options)
-          }
-        },
-      },
-    },
-  )
-
-  const { data } = await supabase.auth.getClaims()
-  const isPublic = PUBLIC_PATHS.some((p) => request.nextUrl.pathname.startsWith(p))
-
-  if (!data?.claims && !isPublic) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    url.search = ''
-    return NextResponse.redirect(url)
-  }
-
-  return response
+  const url = request.nextUrl.clone()
+  url.pathname = '/login'
+  url.search = ''
+  return NextResponse.redirect(url)
 }

@@ -6,14 +6,10 @@ AI 生成图片、视频，整理后手动发布到小红书、抖音、B站。N
 
 ## 本地启动
 
-1. 在 Supabase 新建项目，SQL Editor 里依次执行 `supabase/migrations/*.sql`
-2. Supabase → Authentication → URL Configuration：
-   - Site URL 填 `http://localhost:3000`（上线后改成 Vercel 域名）
-   - Redirect URLs 加上 `http://localhost:3000/auth/callback` 和 `https://<你的域名>/auth/callback`
-3. `cp .env.example .env.local` 并填写；`CONNECTOR_ENCRYPTION_KEY` 生成一次后不要再改，否则已保存的 API Key 无法解密
-4. Supabase → Authentication → Users → Add user，用 `OWNER_EMAIL` 和你想设的密码建一个账号，勾上 Auto Confirm User。这是系统唯一能登录的账号
-5. `pnpm install && pnpm dev`，用上一步的账号密码登录（账号填邮箱，或邮箱 @ 前面那部分）
-6. 到 Authentication → Sign In / Providers 关闭 "Allow new users to sign up"
+1. 在 Supabase 新建项目，SQL Editor 里依次执行 `supabase/migrations/*.sql`。0008 会建用户表并初始化一个账号：**admin / cab-admin-2026**
+2. `cp .env.example .env.local` 并填写。`SUPABASE_SERVICE_ROLE_KEY` 在 Supabase → 项目设置 → API → `service_role` 里（只放服务端，别加 `NEXT_PUBLIC_` 前缀）；`CONNECTOR_ENCRYPTION_KEY` 生成一次后不要再改，否则已保存的 API Key 无法解密
+3. `pnpm install && pnpm dev`，用 `admin` / `cab-admin-2026` 登录
+4. 登录后到「账号」页改密码，初始密码只用于第一次进入
 
 ## 配置 Cloudflare R2
 
@@ -42,7 +38,7 @@ Vercel → 项目 → Settings → Environment Variables，把 `.env.local` 里�
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase 项目地址。带 `NEXT_PUBLIC_` 前缀，构建时就写进前端代码，改完必须重新部署才生效 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase 的 publishable key，同上 |
-| `OWNER_EMAIL` | 唯一能登录的邮箱 |
+| `SUPABASE_SERVICE_ROLE_KEY` | 服务端访问数据库用，绕过 RLS。只在服务端使用，千万不要加 `NEXT_PUBLIC_` 前缀 |
 | `CONNECTOR_ENCRYPTION_KEY` | 加密连接器 API Key 的主密钥。**必须和本地用同一个值**，否则数据库里已加密的 Key 会解不开，需要重新填每家厂商的 Key |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | Cloudflare R2 |
 
@@ -63,16 +59,13 @@ Vercel → 项目 → Settings → Environment Variables，把 `.env.local` 里�
 2. Framework Preset 会自动识别成 Next.js，直接 Deploy
 3. 部署完成后拿到域名，例如 `https://cab-xxxx.vercel.app`
 
-### 4. 部署后必须做的三件事
+### 4. 上线前必须做的两件事
 
-**Supabase 登录回跳**
+**跑迁移 0008**
 
-Supabase → Authentication → URL Configuration：
+自建用户表、会话表和账号初始化都在 `supabase/migrations/0008_app_users.sql` 里。没跑的话登录页会一直提示「账号或密码不对」，`/api/health` 会显示 `缺少表`。
 
-- Site URL 改成 `https://<你的域名>`
-- Redirect URLs 加上 `https://<你的域名>/auth/callback`（本地那条 `http://localhost:3000/auth/callback` 可以留着）
-
-不改这一步，点登录邮件里的链接会跳到 localhost，登录不上。
+跑完用 `admin` / `cab-admin-2026` 登录，然后到「账号」页改密码。
 
 **R2 的 CORS 要加线上域名**
 
@@ -93,15 +86,6 @@ R2 → 桶 → 设置 → CORS 策略，在 `AllowedOrigins` 里加上线上域�
 
 Preview 环境的域名每次部署都会变，要调试的话把那个域名临时加进去，或者直接只在 Production 上试。
 
-**确认账号和密码**
-
-登录用的是 Supabase 的用户名密码登录：
-
-- 账号不存在或没有密码，登录会一直提示「账号或密码不对」
-- 账号是在 Supabase → Authentication → Users 里建的，邮箱必须是 `OWNER_EMAIL`，并勾上 Auto Confirm User
-- 忘了密码：Users 里选中这个用户 → 右侧菜单 → Reset password，邮件里的链接会走到 `/auth/callback` 换会话
-- 到 Sign In / Providers 关闭 "Allow new users to sign up"。系统本身只认 `OWNER_EMAIL` 一个人，关掉注册是防止别人占坑
-
 ### 5. 出图时间长，注意函数上限
 
 出图、规划分镜、批量生成套图都放在 Server Action 的 `after()` 里跑，页面响应完才开始，所以用户不会卡在加载中。相关页面（生成、任务详情、套图、连接器）都声明了 `maxDuration = 300`。
@@ -116,7 +100,7 @@ Vercel 各套餐的函数时长上限不同，Hobby 需要开启 Fluid Compute �
 
 ### 6. 上线后过一遍
 
-1. 用 `OWNER_EMAIL` 和密码登录
+1. 用 `admin` / `cab-admin-2026` 登录，然后到「账号」页改密码
 2. 「AI 连接器」→ 新建或编辑 → 拉模型列表 → 文本、图片、识图各点一次测试
 3. 「模版提示词」上传一张参考图，确认能自动填名称和提示词
 4. 「生成图片」跑一张，确认图片存进了 R2（生成记录里能看到缩略图）

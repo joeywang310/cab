@@ -4,7 +4,8 @@ import { z } from 'zod'
 const schema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.url(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
-  OWNER_EMAIL: z.email(),
+  // 服务端访问数据库用，绕过 RLS，绝不能出现在客户端
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
   CONNECTOR_ENCRYPTION_KEY: z
     .string()
     .refine((v) => Buffer.from(v, 'base64').length === 32, '必须是 32 字节的 base64 字符串'),
