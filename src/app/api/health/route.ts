@@ -37,14 +37,42 @@ export async function GET() {
     db = `连不上：${e instanceof Error ? e.message : String(e)}`
   }
 
+  // 新加的迁移：各查一个它加的列，没跑的列出来
+  const pending: string[] = []
+  if (db === 'ok') {
+    const checks: [string, string][] = [
+      ['0009', 'character_images?select=is_primary,included&limit=1'],
+      ['0010', 'series_shoots?select=caption&limit=1'],
+      ['0011', 'series_shoots?select=published_on,likes&limit=1'],
+      ['0012', 'app_users?select=must_change_password,locked_until&limit=1'],
+    ]
+    await Promise.all(
+      checks.map(async ([name, path]) => {
+        const res = await fetch(`${url}/rest/v1/${path}`, {
+          headers: { apikey: key ?? '', Authorization: `Bearer ${key ?? ''}` },
+          signal: AbortSignal.timeout(8000),
+          cache: 'no-store',
+        }).catch(() => null)
+        if (!res?.ok) pending.push(name)
+      }),
+    )
+    pending.sort()
+  }
+
   return Response.json(
     {
-      ok: missingEnv.length === 0 && db === 'ok' && users > 0,
+      ok: missingEnv.length === 0 && db === 'ok' && users > 0 && pending.length === 0,
       env,
       db,
       users,
       missingEnv,
-      hint: users === 0 && db === 'ok' ? '用户表是空的，重新跑一下迁移 0008' : undefined,
+      pendingMigrations: pending,
+      hint:
+        users === 0 && db === 'ok'
+          ? '用户表是空的，重新跑一下迁移 0008'
+          : pending.length
+            ? `迁移 ${pending.join('、')} 还没跑，到 Supabase SQL Editor 按顺序执行`
+            : undefined,
       region: process.env.VERCEL_REGION ?? null,
     },
     { headers: { 'Cache-Control': 'no-store' } },
