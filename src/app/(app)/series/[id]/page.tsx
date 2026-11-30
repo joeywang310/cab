@@ -6,6 +6,8 @@ import { getDriver } from '@/lib/connectors/drivers'
 import { listConnectors } from '@/lib/connectors/repo'
 import { getSeries } from '@/lib/series/repo'
 import { SeriesBoard, DeleteSeriesButton } from './series-board'
+import { PublishPanel } from './publish-panel'
+import { SeriesCaptionPanel } from './series-caption'
 import { SeriesEditor } from './series-editor'
 
 // 看板上的「重新生成」会在 after() 里调 API 出图
@@ -44,6 +46,9 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
               .join(' · ')}
           </p>
         </div>
+        <Link href={`/series/new?from=${series.id}`} className="btn" title="设定、人物、出图设置和分镜都带过去，只改场景和服装">
+          以这套为模板新建
+        </Link>
         <a href={`/api/series/${series.id}/zip`} className="btn" download>
           打包下载
         </a>
@@ -59,6 +64,9 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
         <summary className="cursor-pointer font-medium">本组设定</summary>
         <p className="mt-2 leading-relaxed whitespace-pre-wrap text-neutral-700">{series.theme}</p>
       </details>
+
+      <SeriesCaptionPanel seriesId={series.id} caption={series.caption} textConnectors={textConnectors} />
+      <PublishPanel seriesId={series.id} publish={series.publish} />
 
       <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
       <SeriesBoard series={series} />

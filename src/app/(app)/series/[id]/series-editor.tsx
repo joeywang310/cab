@@ -7,7 +7,7 @@ import { useConfirm } from '@/components/confirm'
 import type { Connector } from '@/lib/connectors/types'
 import { MAX_SHOTS, MIN_SHOTS } from '@/lib/series/plan'
 import type { Series } from '@/lib/series/repo'
-import { IMAGE_SIZES } from '@/lib/generation/types'
+import { IMAGE_SIZES, IMAGE_SIZE_LABELS } from '@/lib/generation/types'
 import { planShots, regenerateSeriesShots, updateSeriesSettings, updateSeriesShots } from '../actions'
 
 /**
@@ -273,7 +273,7 @@ export function SeriesEditor({
               onChange={(e) => setSize(e.target.value)}
             >
               <option value="">厂商默认尺寸</option>
-              {IMAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {IMAGE_SIZES.map((s) => <option key={s} value={s}>{IMAGE_SIZE_LABELS[s]}</option>)}
             </select>
             <button
               type="button"

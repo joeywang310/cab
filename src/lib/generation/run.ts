@@ -23,7 +23,7 @@ export async function runImageJob(
   params: Job['params'],
   references: ReferenceImage[] = [],
   options: { timeoutMs?: number } = {},
-) {
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const uploaded: string[] = []
   try {
     const driver = getDriver(connector.driver)
@@ -83,12 +83,12 @@ export async function runImageJob(
       .from('generation_jobs')
       .update({ status: 'succeeded', error: null, completed_at: new Date().toISOString() })
       .eq('id', jobId)
+    return { ok: true }
   } catch (e) {
     // 数据库没写成功时清掉已上传的文件，避免 R2 里留下没有记录的孤儿文件
     await deleteObjects(uploaded).catch(() => {})
-    await supabase
-      .from('generation_jobs')
-      .update({ status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) })
-      .eq('id', jobId)
+    const message = (e instanceof Error ? e.message : String(e)).slice(0, 1000)
+    await supabase.from('generation_jobs').update({ status: 'failed', error: message }).eq('id', jobId)
+    return { ok: false, error: message }
   }
 }

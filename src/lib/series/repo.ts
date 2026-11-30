@@ -3,6 +3,7 @@ import { requireOwner } from '@/lib/auth'
 import { expireStaleJobs, toAsset, type AssetRow } from '@/lib/generation/repo'
 import type { Asset, Job } from '@/lib/generation/types'
 import { presignRead } from '@/lib/storage/r2'
+import type { SeriesCaption } from './caption'
 import type { Shot } from './plan'
 
 export type ShotJob = {
@@ -27,7 +28,44 @@ export type Series = {
   connectorName: string | null
   params: Job['params']
   createdAt: string
+  caption: SeriesCaption | null
+  publish: PublishRecord
   cells: ShotCell[]
+}
+
+/** 发布记录：没发过时 publishedOn 为 null */
+export type PublishRecord = {
+  publishedOn: string | null
+  platform: string
+  url: string | null
+  likes: number | null
+  collects: number | null
+  comments: number | null
+  statsUpdatedAt: string | null
+}
+
+const PUBLISH_COLUMNS = 'published_on, publish_platform, publish_url, likes, collects, comments, stats_updated_at'
+
+type PublishRow = {
+  published_on: string | null
+  publish_platform: string | null
+  publish_url: string | null
+  likes: number | null
+  collects: number | null
+  comments: number | null
+  stats_updated_at: string | null
+}
+
+function toPublish(r: PublishRow): PublishRecord {
+  return {
+    publishedOn: r.published_on,
+    platform: r.publish_platform ?? '小红书',
+    url: r.publish_url,
+    likes: r.likes,
+    collects: r.collects,
+    comments: r.comments,
+    statsUpdatedAt: r.stats_updated_at,
+  }
 }
 
 export type SeriesSummary = {
@@ -39,6 +77,7 @@ export type SeriesSummary = {
   runningCount: number
   coverUrl: string | null
   createdAt: string
+  publish: PublishRecord
 }
 
 type JobRow = {
@@ -56,7 +95,7 @@ export async function getSeries(id: string): Promise<Series | null> {
   await expireStaleJobs(supabase)
   const { data, error } = await supabase
     .from('series_shoots')
-    .select(`id, title, theme, character_id, connector_id, shots, params, created_at,
+    .select(`id, title, theme, character_id, connector_id, shots, params, created_at, caption, ${PUBLISH_COLUMNS},
       character:characters(name),
       connector:ai_connectors(name),
       jobs:generation_jobs(id, shot_index, status, error, prompt, created_at,
@@ -66,7 +105,7 @@ export async function getSeries(id: string): Promise<Series | null> {
   if (error) throw error
   if (!data) return null
 
-  const row = data as unknown as {
+  const row = data as unknown as PublishRow & {
     id: string
     title: string
     theme: string
@@ -75,6 +114,7 @@ export async function getSeries(id: string): Promise<Series | null> {
     shots: Shot[]
     params: Job['params']
     created_at: string
+    caption: SeriesCaption | null
     character: { name: string } | null
     connector: { name: string } | null
     jobs: JobRow[]
@@ -102,6 +142,8 @@ export async function getSeries(id: string): Promise<Series | null> {
     connectorName: row.connector?.name ?? null,
     params: row.params ?? {},
     createdAt: row.created_at,
+    caption: row.caption ?? null,
+    publish: toPublish(row),
     cells: (row.shots ?? []).map((s) => ({ ...s, jobs: jobsByShot.get(s.index) ?? [] })),
   }
 }
@@ -110,20 +152,20 @@ export async function listSeries(limit = 50): Promise<SeriesSummary[]> {
   const { supabase } = await requireOwner()
   const { data, error } = await supabase
     .from('series_shoots')
-    .select(`id, title, shots, created_at, character:characters(name),
+    .select(`id, title, shots, created_at, ${PUBLISH_COLUMNS}, character:characters(name),
       jobs:generation_jobs(status, shot_index, assets(r2_key, thumb_key, created_at))`)
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) throw error
 
-  const rows = data as unknown as {
+  const rows = data as unknown as (PublishRow & {
     id: string
     title: string
     shots: Shot[]
     created_at: string
     character: { name: string } | null
     jobs: { status: Job['status']; shot_index: number | null; assets: { r2_key: string; thumb_key: string | null; created_at: string }[] }[]
-  }[]
+  })[]
 
   return Promise.all(
     rows.map(async (r) => {
@@ -141,6 +183,7 @@ export async function listSeries(limit = 50): Promise<SeriesSummary[]> {
         runningCount: r.jobs.filter((j) => j.status === 'running').length,
         coverUrl: first ? await presignRead(first.thumb_key ?? first.r2_key) : null,
         createdAt: r.created_at,
+        publish: toPublish(r),
       }
     }),
   )
@@ -184,5 +227,39 @@ export async function getSeriesZipSource(id: string): Promise<ZipSource | null> 
     entries: [...latest.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([shotIndex, v]) => ({ shotIndex, r2Key: v.key, mimeType: v.mimeType })),
+  }
+}
+
+/** 「以这套为模板新建」用：只取设定和分镜，不签图片地址 */
+export type SeriesTemplate = {
+  id: string
+  title: string
+  theme: string
+  characterId: string | null
+  connectorId: string | null
+  model: string | null
+  size: string | null
+  shots: Shot[]
+}
+
+export async function getSeriesTemplate(id: string): Promise<SeriesTemplate | null> {
+  const { supabase } = await requireOwner()
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('id, title, theme, character_id, connector_id, shots, params')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const params = (data.params ?? {}) as Job['params']
+  return {
+    id: data.id as string,
+    title: data.title as string,
+    theme: data.theme as string,
+    characterId: (data.character_id as string | null) ?? null,
+    connectorId: (data.connector_id as string | null) ?? null,
+    model: params.model ?? null,
+    size: params.size ?? null,
+    shots: ((data.shots ?? []) as Shot[]).map((s, i) => ({ index: i + 1, shot: s.shot })),
   }
 }

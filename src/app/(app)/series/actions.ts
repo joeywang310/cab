@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { requireOwner } from '@/lib/auth'
 import { getCharacterRefs, type CharacterRefs } from '@/lib/characters/repo'
 import { getDriver } from '@/lib/connectors/drivers'
-import { getResolvedConnector } from '@/lib/connectors/repo'
+import { getResolvedConnector, listConnectors } from '@/lib/connectors/repo'
 import type { ResolvedConnector } from '@/lib/connectors/types'
 import { isR2Configured } from '@/lib/env'
 import { runImageJob } from '@/lib/generation/run'
@@ -25,6 +25,8 @@ import {
   type Shot,
   type ThemeFromImage,
 } from '@/lib/series/plan'
+import { CAPTION_SYSTEM, captionUserPrompt, parseCaptionResponse, type SeriesCaption } from '@/lib/series/caption'
+import { isModerationError, parseRewrite, REWRITE_SYSTEM, rewriteUserPrompt } from '@/lib/series/rewrite'
 import { deleteObjects } from '@/lib/storage/r2'
 
 type Supabase = Awaited<ReturnType<typeof requireOwner>>['supabase']
@@ -185,6 +187,102 @@ async function insertShotJob(
   return { jobId: data.id as string, prompt }
 }
 
+/**
+ * 被拒后改写分镜用的文本连接器：取第一个开着文本能力、能用 API 调用的。
+ * 要在请求里先解析好（after() 里不一定还能读会话），没有就不自动改写
+ */
+async function findRewriteConnector(): Promise<ResolvedConnector | null> {
+  const list = await listConnectors()
+  const pick = list.find((c) => c.enabled && c.capabilities.includes('text') && getDriver(c.driver).generateText)
+  return pick ? getResolvedConnector(pick.id) : null
+}
+
+type ShotRunContext = {
+  supabase: Supabase
+  seriesId: string
+  connector: ResolvedConnector
+  character: CharacterRefs | null
+  theme: string
+  params: Job['params']
+  rewriter: ResolvedConnector | null
+  /** 多个分镜同时改写时，串行写回 shots，避免互相覆盖 */
+  queue: { tail: Promise<unknown> }
+}
+
+/** 把改写后的分镜写回套图，原句存在 rewrittenFrom 里给页面展示 */
+function saveRewrittenShot(ctx: ShotRunContext, index: number, original: string, rewritten: string) {
+  const run = ctx.queue.tail.then(async () => {
+    const { data } = await ctx.supabase.from('series_shoots').select('shots').eq('id', ctx.seriesId).single()
+    const shots = (data?.shots ?? []) as Shot[]
+    // 用户这期间改过这个分镜就不动它
+    if (!shots.some((s) => s.index === index && s.shot === original)) return
+    const next = shots.map((s) => (s.index === index ? { index, shot: rewritten, rewrittenFrom: s.rewrittenFrom ?? original } : s))
+    await ctx.supabase.from('series_shoots').update({ shots: next }).eq('id', ctx.seriesId)
+  })
+  ctx.queue.tail = run.catch(() => {})
+  return run
+}
+
+/**
+ * 跑一个分镜。被内容审核拒绝时，用文本模型把分镜改写成更稳妥的说法，自动再试一次。
+ * 只重试一次：改写后还被拒，就留给用户自己改
+ */
+async function runShot(ctx: ShotRunContext, job: { jobId: string; prompt: string }, shot: Shot) {
+  const references = ctx.character?.images ?? []
+  const params = { ...ctx.params, n: 1 }
+  const first = await runImageJob(ctx.supabase, job.jobId, ctx.connector, job.prompt, params, references, {
+    timeoutMs: SERIES_TIMEOUT_MS,
+  })
+  if (first.ok || !ctx.rewriter || !isModerationError(first.error)) return
+
+  const driver = getDriver(ctx.rewriter.driver)
+  if (!driver.generateText) return
+
+  // 先把重试任务建出来（生成中），看板会继续轮询，不会停在「失败」上
+  let retry: { jobId: string; prompt: string }
+  try {
+    retry = await insertShotJob(ctx.supabase, ctx.seriesId, ctx.connector, ctx.character, ctx.theme, shot, ctx.params)
+  } catch {
+    return
+  }
+
+  let rewritten: string | null = null
+  try {
+    const text = await driver.generateText(ctx.rewriter, {
+      messages: [
+        { role: 'system', content: REWRITE_SYSTEM },
+        { role: 'user', content: rewriteUserPrompt(ctx.theme, shot.shot, first.error) },
+      ],
+      maxTokens: PLAN_MAX_TOKENS,
+    })
+    rewritten = parseRewrite(text)
+  } catch {
+    rewritten = null
+  }
+
+  if (!rewritten || rewritten === shot.shot) {
+    await ctx.supabase
+      .from('generation_jobs')
+      .update({ status: 'failed', error: `被内容审核拒绝，自动改写分镜失败，请手动改分镜后重新生成。原始报错：${first.error}`.slice(0, 1000) })
+      .eq('id', retry.jobId)
+    return
+  }
+
+  const prompt = composeShotPrompt({ appearance: ctx.character?.description, theme: ctx.theme, shot: rewritten })
+  await ctx.supabase.from('generation_jobs').update({ prompt }).eq('id', retry.jobId)
+  await saveRewrittenShot(ctx, shot.index, shot.shot, rewritten).catch(() => {})
+
+  const second = await runImageJob(ctx.supabase, retry.jobId, ctx.connector, prompt, params, references, {
+    timeoutMs: SERIES_TIMEOUT_MS,
+  })
+  if (!second.ok) {
+    await ctx.supabase
+      .from('generation_jobs')
+      .update({ error: `已自动改写分镜重试一次，仍然失败：${second.error}`.slice(0, 1000) })
+      .eq('id', retry.jobId)
+  }
+}
+
 /** 一次发太多请求容易被平台限流，分批跑 */
 async function runLimited<T>(tasks: (() => Promise<T>)[], limit = 5): Promise<void> {
   for (let i = 0; i < tasks.length; i += limit) {
@@ -249,13 +347,18 @@ export async function createSeries(_prev: CreateSeriesState, formData: FormData)
     return { error: e instanceof Error ? e.message : String(e) }
   }
 
-  // 全部分镜同时发出。平台限流时个别分镜会失败，在看板上单独重新生成
-  const references = character?.images ?? []
-  after(() =>
-    Promise.all(
-      jobs.map((j) => runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references, { timeoutMs: SERIES_TIMEOUT_MS })),
-    ),
-  )
+  // 全部分镜同时发出。平台限流时个别分镜会失败，在看板上单独重新生成；被审核拒绝的自动改写重试一次
+  const ctx: ShotRunContext = {
+    supabase,
+    seriesId: series.id,
+    connector: resolved.connector,
+    character,
+    theme: v.theme,
+    params,
+    rewriter: await findRewriteConnector().catch(() => null),
+    queue: { tail: Promise.resolve() },
+  }
+  after(() => Promise.all(jobs.map((j, i) => runShot(ctx, j, shots[i]))))
 
   redirect(`/series/${series.id}`)
 }
@@ -283,7 +386,7 @@ export async function regenerateShot(input: z.input<typeof regenerateSchema>) {
   const current = shots.find((s) => s.index === v.index)
   if (!current) throw new Error('分镜不存在')
 
-  const shot = { index: v.index, shot: v.shot ?? current.shot }
+  const shot: Shot = v.shot && v.shot !== current.shot ? { index: v.index, shot: v.shot } : current
   if (v.shot && v.shot !== current.shot) {
     const next = shots.map((s) => (s.index === v.index ? shot : s))
     const { error: updateError } = await supabase.from('series_shoots').update({ shots: next }).eq('id', v.seriesId)
@@ -298,11 +401,17 @@ export async function regenerateShot(input: z.input<typeof regenerateSchema>) {
   if ('error' in resolved) throw new Error(resolved.error)
 
   const job = await insertShotJob(supabase, v.seriesId, resolved.connector, character, data.theme, shot, params)
-  after(() =>
-    runImageJob(supabase, job.jobId, resolved.connector, job.prompt, { ...params, n: 1 }, character?.images ?? [], {
-      timeoutMs: SERIES_TIMEOUT_MS,
-    }),
-  )
+  const ctx: ShotRunContext = {
+    supabase,
+    seriesId: v.seriesId,
+    connector: resolved.connector,
+    character,
+    theme: data.theme,
+    params,
+    rewriter: await findRewriteConnector().catch(() => null),
+    queue: { tail: Promise.resolve() },
+  }
+  after(() => runShot(ctx, job, shot))
   refresh()
 }
 
@@ -507,14 +616,110 @@ export async function regenerateSeriesShots(input: z.input<typeof regenerateSeri
     targets.map((s) => insertShotJob(supabase, v.seriesId, resolved.connector, character, data.theme, s, params)),
   )
 
-  const references = character?.images ?? []
-  after(() =>
-    runLimited(
-      created.map(
-        (j) => () =>
-          runImageJob(supabase, j.jobId, resolved.connector, j.prompt, { ...params, n: 1 }, references, { timeoutMs: SERIES_TIMEOUT_MS }),
-      ),
-    ),
-  )
+  const ctx: ShotRunContext = {
+    supabase,
+    seriesId: v.seriesId,
+    connector: resolved.connector,
+    character,
+    theme: data.theme,
+    params,
+    rewriter: await findRewriteConnector().catch(() => null),
+    queue: { tail: Promise.resolve() },
+  }
+  after(() => runLimited(created.map((j, i) => () => runShot(ctx, j, targets[i]))))
   refresh()
+}
+
+const captionSchema = z.object({
+  seriesId: z.uuid(),
+  connectorId: z.uuid('请选择写文案的文本连接器'),
+})
+
+/** 用文本模型写小红书文案（两个标题、正文、话题），存到套图上 */
+export async function generateSeriesCaption(
+  input: z.input<typeof captionSchema>,
+): Promise<{ caption?: SeriesCaption; error?: string }> {
+  const { supabase } = await requireOwner()
+  const parsed = captionSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const connector = await getResolvedConnector(v.connectorId)
+  if (!connector || !connector.enabled || !connector.capabilities.includes('text')) {
+    return { error: '连接器不存在、已停用，或没有开启文本能力' }
+  }
+  const driver = getDriver(connector.driver)
+  if (!driver.generateText) return { error: '该连接器不支持文本生成' }
+
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('title, theme, shots, character:characters(name)')
+    .eq('id', v.seriesId)
+    .single()
+  if (error) return { error: `读取套图失败：${error.message}` }
+  const character = data.character as unknown as { name: string } | null
+
+  try {
+    const text = await driver.generateText(connector, {
+      messages: [
+        { role: 'system', content: CAPTION_SYSTEM },
+        {
+          role: 'user',
+          content: captionUserPrompt({
+            title: data.title as string,
+            theme: data.theme as string,
+            characterName: character?.name,
+            shots: ((data.shots ?? []) as Shot[]).map((s) => s.shot),
+          }),
+        },
+      ],
+      maxTokens: PLAN_MAX_TOKENS,
+    })
+    const result = parseCaptionResponse(text)
+    if (!result) return { error: '模型没有按格式返回文案，再点一次试试' }
+    const caption: SeriesCaption = { ...result, generatedAt: new Date().toISOString() }
+    const { error: saveError } = await supabase.from('series_shoots').update({ caption }).eq('id', v.seriesId)
+    if (saveError) return { error: `保存文案失败：${saveError.message}` }
+    refresh()
+    return { caption }
+  } catch (e) {
+    return { error: `生成文案失败：${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+const count = z.number().int().min(0).max(100_000_000).nullable()
+const publishSchema = z.object({
+  seriesId: z.uuid(),
+  /** null 表示取消发布标记 */
+  publishedOn: z.iso.date('日期格式不对').nullable(),
+  platform: z.string().trim().max(20).optional(),
+  url: z.union([z.url('链接格式不对').max(500), z.literal('')]).optional(),
+  likes: count.optional(),
+  collects: count.optional(),
+  comments: count.optional(),
+})
+
+/** 记录发布日期和手动填的互动数据；publishedOn 传 null 就清掉整条记录 */
+export async function saveSeriesPublish(input: z.input<typeof publishSchema>): Promise<{ error?: string }> {
+  const { supabase } = await requireOwner()
+  const parsed = publishSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const row = v.publishedOn
+    ? {
+        published_on: v.publishedOn,
+        publish_platform: v.platform || '小红书',
+        publish_url: v.url || null,
+        likes: v.likes ?? null,
+        collects: v.collects ?? null,
+        comments: v.comments ?? null,
+        stats_updated_at: new Date().toISOString(),
+      }
+    : { published_on: null, publish_url: null, likes: null, collects: null, comments: null, stats_updated_at: null }
+
+  const { error } = await supabase.from('series_shoots').update(row).eq('id', v.seriesId)
+  if (error) return { error: `保存失败：${error.message}` }
+  refresh()
+  return {}
 }

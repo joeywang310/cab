@@ -3,7 +3,7 @@
 import { useActionState, useState } from 'react'
 import type { Character } from '@/lib/characters/types'
 import type { Connector } from '@/lib/connectors/types'
-import { IMAGE_SIZES } from '@/lib/generation/types'
+import { IMAGE_SIZES, IMAGE_SIZE_LABELS } from '@/lib/generation/types'
 import { missingVariables, renderTemplate, type PromptTemplate } from '@/lib/prompts/template'
 import { CopyButton } from '../templates/copy-button'
 import { DescribePanel } from '../templates/describe-panel'
@@ -79,14 +79,14 @@ export function NewJobForm({
             <option value="">不使用人物</option>
             {characters.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}（{c.images.length} 张参考照）
+                {c.name}（{c.images.filter((x) => x.included).length} 张参考照）
               </option>
             ))}
           </select>
           {character && (
-            <p className={`mt-1 text-xs ${character.images.length ? 'text-neutral-500' : 'text-amber-700'}`}>
-              {character.images.length
-                ? `会用 ${character.images.length} 张参考照，走这个模型的改图接口`
+            <p className={`mt-1 text-xs ${character.images.filter((x) => x.included).length ? 'text-neutral-500' : 'text-amber-700'}`}>
+              {character.images.filter((x) => x.included).length
+                ? `会用 ${character.images.filter((x) => x.included).length} 张参考照，走这个模型的改图接口`
                 : '这个人物还没有参考照，先用文生图生成一张定妆照，再把它加进参考照'}
             </p>
           )}
@@ -209,7 +209,7 @@ export function NewJobForm({
               <label className="label" htmlFor="size">尺寸</label>
               <select id="size" name="size" className="input" defaultValue="">
                 <option value="">厂商默认</option>
-                {IMAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {IMAGE_SIZES.map((s) => <option key={s} value={s}>{IMAGE_SIZE_LABELS[s]}</option>)}
               </select>
             </div>
             <div>

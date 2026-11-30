@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import type { Character, CharacterImage } from '@/lib/characters/types'
-import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
+import { MAX_REFERENCE_IMAGES, parseTags } from '@/lib/characters/types'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
 import { FileDrop } from '@/components/file-drop'
@@ -19,6 +19,8 @@ import {
   describeCharacterImage,
   requestCharacterUploads,
   saveCharacter,
+  setCharacterImageIncluded,
+  setPrimaryCharacterImage,
   type CharacterFormState,
 } from './actions'
 
@@ -41,7 +43,23 @@ export function CharacterEditor({
   const [pending, startTransition] = useTransition()
   const [name, setName] = useState(character?.name ?? '')
   const [description, setDescription] = useState(character?.description ?? '')
-  const [tags, setTags] = useState((character?.tags ?? []).join(', '))
+  const [tags, setTags] = useState((character?.tags ?? []).join('，'))
+  // 服务端数据变了（别处保存、刷新）而本地没改过时，跟着更新，不要拿旧值覆盖回去
+  const [synced, setSynced] = useState({
+    name: character?.name ?? '',
+    description: character?.description ?? '',
+    tags: (character?.tags ?? []).join('，'),
+  })
+  if (character) {
+    const server = { name: character.name, description: character.description, tags: character.tags.join('，') }
+    if (server.name !== synced.name || server.description !== synced.description || server.tags !== synced.tags) {
+      if (name === synced.name) setName(server.name)
+      if (description === synced.description) setDescription(server.description)
+      if (parseTags(tags).join('，') === parseTags(synced.tags).join('，')) setTags(server.tags)
+      setSynced(server)
+    }
+  }
+  const [uploadProgress, setUploadProgress] = useState('')
   // 参考照只从 props 取：增删后 router.refresh() 会带来新数据，避免两份状态不一致
   const images: CharacterImage[] = character?.images ?? []
   const [uploading, setUploading] = useState(false)
@@ -94,32 +112,47 @@ export function CharacterEditor({
     return ''
   }
 
-  /** 签名、直传 R2、登记到人物。失败时抛错，由调用方展示 */
+  /**
+   * 签名、直传 R2、登记到人物，一张一张来。
+   * 以前多张并行上传会报「Failed to fetch」（单张没问题），改成串行，
+   * 哪张失败就停在哪张，前面传好的已经登记，不会白传。失败时抛错，由调用方展示
+   */
   async function uploadTo(characterId: string, files: File[]) {
-    const res = await requestCharacterUploads(
-      characterId,
-      files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
-    )
-    if (!res.tickets) throw new Error(res.error ?? '签发上传地址失败')
-    const results = await Promise.all(
-      res.tickets.map(async (t, i) => {
-        const file = files[i]
-        let put: Response
-        try {
-          put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
-        } catch {
-          throw new Error('上传被浏览器拦截，通常是 R2 的 CORS 没加当前域名')
-        }
-        if (!put.ok) throw new Error(`上传失败：HTTP ${put.status}`)
-        // 缩略图失败不影响原图
-        const hasThumb = await downscale(file, 480, 0.8)
-          .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
-          .then((r) => r.ok)
-          .catch(() => false)
-        return { imageId: t.imageId, key: t.key, type: t.contentType, hasThumb, ...(await readDimensions(file)) }
-      }),
-    )
-    await completeCharacterUploads(characterId, results)
+    for (const [i, file] of files.entries()) {
+      setUploadProgress(files.length > 1 ? `${i + 1}/${files.length}` : '')
+      try {
+        await uploadOne(characterId, file)
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e)
+        throw new Error(
+          files.length > 1
+            ? `第 ${i + 1} 张「${file.name}」上传失败：${reason}${i > 0 ? `（前 ${i} 张已上传）` : ''}`
+            : reason,
+        )
+      }
+    }
+    setUploadProgress('')
+  }
+
+  async function uploadOne(characterId: string, file: File) {
+    const res = await requestCharacterUploads(characterId, [{ name: file.name, type: file.type, size: file.size }])
+    const t = res.tickets?.[0]
+    if (!t) throw new Error(res.error ?? '签发上传地址失败')
+    let put: Response
+    try {
+      put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
+    } catch {
+      throw new Error('上传被浏览器拦截，通常是 R2 的 CORS 没加当前域名')
+    }
+    if (!put.ok) throw new Error(`上传失败：HTTP ${put.status}`)
+    // 缩略图失败不影响原图
+    const hasThumb = await downscale(file, 480, 0.8)
+      .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
+      .then((r) => r.ok)
+      .catch(() => false)
+    await completeCharacterUploads(characterId, [
+      { imageId: t.imageId, key: t.key, type: t.contentType, hasThumb, ...(await readDimensions(file)) },
+    ])
   }
 
   function upload(fileList: FileList | File[]) {
@@ -137,6 +170,10 @@ export function CharacterEditor({
       return
     }
 
+    if (images.length + files.length > MAX_REFERENCE_IMAGES) {
+      return setUploadError(`最多 ${MAX_REFERENCE_IMAGES} 张参考照，现在有 ${images.length} 张，这次最多再传 ${MAX_REFERENCE_IMAGES - images.length} 张`)
+    }
+
     setUploading(true)
     startTransition(async () => {
       try {
@@ -145,8 +182,11 @@ export function CharacterEditor({
         router.refresh()
       } catch (e) {
         setUploadError(e instanceof Error ? e.message : String(e))
+        // 前面传好的几张要刷出来
+        router.refresh()
       } finally {
         setUploading(false)
+        setUploadProgress('')
       }
     })
   }
@@ -158,6 +198,18 @@ export function CharacterEditor({
         await deleteCharacterImage(id)
       } finally {
         router.refresh()
+      }
+    })
+  }
+
+  /** 参考照的主图 / 发送开关，失败时弹提示 */
+  function updateImage(task: () => Promise<void>) {
+    startTransition(async () => {
+      try {
+        await task()
+        router.refresh()
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e))
       }
     })
   }
@@ -237,14 +289,22 @@ export function CharacterEditor({
         </div>
 
         <div>
-          <label className="label" htmlFor="tags">标签（可选，用逗号分隔）</label>
+          <label className="label" htmlFor="tags">标签（可选，中英文逗号、顿号或空格分隔）</label>
           <input
             id="tags"
             className="input"
             value={tags}
             onChange={(e) => setTags(e.target.value)}
-            placeholder="清纯, 日系, 少女感"
+            placeholder="清纯，日系，少女感"
           />
+          {parseTags(tags).length > 0 && (
+            <p className="mt-1 flex flex-wrap gap-1">
+              {parseTags(tags).map((t) => (
+                <span key={t} className="rounded bg-neutral-100 px-1.5 text-xs text-neutral-600">{t}</span>
+              ))}
+              <span className="text-xs text-neutral-400">← 保存后的标签</span>
+            </p>
+          )}
         </div>
 
         {describeConnectorId === '' && visionConnectors.length === 0 && (
@@ -280,7 +340,13 @@ export function CharacterEditor({
             <div>
               <h2 className="text-sm font-medium">参考照</h2>
               <p className="mt-0.5 text-xs text-neutral-500">
-                最多 {MAX_REFERENCE_IMAGES} 张，建议包含正脸和半身，{images.length} 张会一起发给模型
+                最多 {MAX_REFERENCE_IMAGES} 张，建议包含正脸和半身。
+                {images.length > 0 && (
+                  <>
+                    生成时发 {images.filter((x) => x.included).length} 张给模型
+                    {images.some((x) => x.isPrimary) ? '，「主图」排第一个' : '，可以把最清楚的正脸设为「主图」'}
+                  </>
+                )}
               </p>
             </div>
             <span className="text-xs text-neutral-400">{images.length} / {MAX_REFERENCE_IMAGES}</span>
@@ -295,8 +361,42 @@ export function CharacterEditor({
                   onClick={() => preview(images.map((x) => ({ url: x.url, caption: x.note || undefined })), i)}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={img.thumbUrl} alt="" className="aspect-[3/4] w-full rounded-md object-cover" />
+                  <img
+                    src={img.thumbUrl}
+                    alt=""
+                    className={`aspect-[3/4] w-full rounded-md object-cover ${img.included ? '' : 'opacity-40 grayscale'} ${img.isPrimary ? 'ring-2 ring-blue-600 ring-offset-1' : ''}`}
+                  />
                 </button>
+                {(img.isPrimary || !img.included) && (
+                  <span
+                    className={`absolute top-1 left-1 rounded px-1.5 text-xs text-white ${img.isPrimary ? 'bg-blue-600' : 'bg-neutral-500'}`}
+                  >
+                    {img.isPrimary ? '主图' : '不发送'}
+                  </span>
+                )}
+                <div className="mt-1 flex justify-between gap-1 text-xs">
+                  {img.isPrimary ? (
+                    <span className="text-blue-600">主参考照</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
+                      disabled={pending}
+                      onClick={() => updateImage(() => setPrimaryCharacterImage(img.id))}
+                    >
+                      设为主图
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
+                    disabled={pending}
+                    title={img.included ? '生成时不发这张，比如带雀斑或角度不对的旧图' : '生成时重新发这张'}
+                    onClick={() => updateImage(() => setCharacterImageIncluded(img.id, !img.included))}
+                  >
+                    {img.included ? '停用' : '启用'}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => removeImage(img.id)}
@@ -310,7 +410,7 @@ export function CharacterEditor({
                     type="button"
                     onClick={() => describeFrom(img)}
                     disabled={describing !== ''}
-                    className="absolute inset-x-1 bottom-1 rounded bg-black/60 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                    className="absolute inset-x-1 bottom-7 rounded bg-black/60 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
                   >
                     {describing === img.id ? '读取中…' : '反推外貌'}
                   </button>
@@ -325,7 +425,7 @@ export function CharacterEditor({
                 onFiles={upload}
                 className="flex aspect-[3/4] flex-col items-center justify-center text-xs"
               >
-                {uploading ? '上传中…' : '＋ 上传'}
+                {uploading ? `上传中${uploadProgress ? ` ${uploadProgress}` : ''}…` : '＋ 上传'}
               </FileDrop>
             )}
           </div>

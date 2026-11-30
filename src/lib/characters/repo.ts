@@ -1,9 +1,10 @@
 import 'server-only'
 import { requireOwner } from '@/lib/auth'
 import { presignRead } from '@/lib/storage/r2'
-import type { Character, CharacterImage } from './types'
+import { sortReferenceImages, type Character, type CharacterImage } from './types'
 
-const IMAGE_COLUMNS = 'id, character_id, r2_key, thumb_key, mime_type, size_bytes, width, height, note, created_at'
+const IMAGE_COLUMNS =
+  'id, character_id, r2_key, thumb_key, mime_type, size_bytes, width, height, note, is_primary, included, created_at'
 
 type ImageRow = {
   id: string
@@ -15,6 +16,8 @@ type ImageRow = {
   width: number | null
   height: number | null
   note: string
+  is_primary: boolean | null
+  included: boolean | null
   created_at: string
 }
 
@@ -42,6 +45,8 @@ async function toImage(row: ImageRow): Promise<CharacterImage> {
     width: row.width,
     height: row.height,
     note: row.note,
+    isPrimary: row.is_primary ?? false,
+    included: row.included ?? true,
     createdAt: row.created_at,
     url,
     thumbUrl,
@@ -56,11 +61,7 @@ async function toCharacter(row: Row): Promise<Character> {
     tags: row.tags ?? [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    images: await Promise.all(
-      [...(row.character_images ?? [])]
-        .sort((a, b) => a.created_at.localeCompare(b.created_at))
-        .map(toImage),
-    ),
+    images: sortReferenceImages(await Promise.all((row.character_images ?? []).map(toImage))),
   }
 }
 
@@ -97,7 +98,7 @@ export async function getCharacterRefs(id: string): Promise<CharacterRefs | null
   const { supabase } = await requireOwner()
   const { data, error } = await supabase
     .from('characters')
-    .select('id, name, description, character_images(r2_key, mime_type, created_at)')
+    .select('id, name, description, character_images(r2_key, mime_type, is_primary, included, created_at)')
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
@@ -106,15 +107,25 @@ export async function getCharacterRefs(id: string): Promise<CharacterRefs | null
     id: string
     name: string
     description: string
-    character_images: { r2_key: string; mime_type: string; created_at: string }[]
+    character_images: {
+      r2_key: string
+      mime_type: string
+      is_primary: boolean | null
+      included: boolean | null
+      created_at: string
+    }[]
   }
+  // 只发勾选了的参考照，主参考照放第一个
+  const images = sortReferenceImages(
+    row.character_images
+      .filter((r) => r.included ?? true)
+      .map((r) => ({ key: r.r2_key, mimeType: r.mime_type, isPrimary: r.is_primary ?? false, createdAt: r.created_at })),
+  )
   return {
     id: row.id,
     name: row.name,
     description: row.description,
-    images: [...row.character_images]
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .map((r) => ({ key: r.r2_key, mimeType: r.mime_type })),
+    images: images.map((r) => ({ key: r.key, mimeType: r.mimeType })),
   }
 }
 
