@@ -154,7 +154,7 @@ export function NewSeriesForm({
                 <option value="">不使用人物</option>
                 {characters.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}（{c.images.length} 张参考照）
+                    {c.name}（{c.images.filter((x) => x.included).length} 张参考照）
                   </option>
                 ))}
               </select>
@@ -301,9 +301,9 @@ export function NewSeriesForm({
         </div>
 
         {character && (
-          <p className={`text-xs ${character.images.length ? 'text-neutral-500' : 'text-amber-700'}`}>
-            {character.images.length
-              ? `每张都带上「${character.name}」的 ${character.images.length} 张参考照，走改图接口`
+          <p className={`text-xs ${character.images.filter((x) => x.included).length ? 'text-neutral-500' : 'text-amber-700'}`}>
+            {character.images.filter((x) => x.included).length
+              ? `每张都带上「${character.name}」的 ${character.images.filter((x) => x.included).length} 张参考照，走改图接口`
               : `「${character.name}」还没有参考照，只会把外貌描述拼进提示词，长相不一定一致`}
           </p>
         )}

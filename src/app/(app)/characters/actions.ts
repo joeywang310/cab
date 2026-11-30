@@ -165,6 +165,41 @@ export async function deleteCharacterImage(imageId: string) {
   refresh()
 }
 
+/** 设为主参考照：同一人物只保留一张主图，主图一定会发给模型 */
+export async function setPrimaryCharacterImage(imageId: string) {
+  const { supabase } = await requireOwner()
+  const id = z.uuid().parse(imageId)
+  const { data: image, error } = await supabase.from('character_images').select('character_id').eq('id', id).single()
+  if (error) throw new Error(`找不到这张参考照：${error.message}`)
+
+  // 先清掉旧主图，再设新的，避免撞上「每个人物一张主图」的唯一索引
+  const { error: clearError } = await supabase
+    .from('character_images')
+    .update({ is_primary: false })
+    .eq('character_id', image.character_id)
+    .eq('is_primary', true)
+  if (clearError) throw new Error(`设置失败：${clearError.message}`)
+
+  const { error: setError } = await supabase
+    .from('character_images')
+    .update({ is_primary: true, included: true })
+    .eq('id', id)
+  if (setError) throw new Error(`设置失败：${setError.message}`)
+  refresh()
+}
+
+/** 这张参考照生成时发不发给模型。比如带雀斑、角度不对的旧图可以先停用，不用删 */
+export async function setCharacterImageIncluded(imageId: string, included: boolean) {
+  const { supabase } = await requireOwner()
+  const id = z.uuid().parse(imageId)
+  const patch: Record<string, boolean> = { included: z.boolean().parse(included) }
+  // 停用主图时一并取消主图，免得「主图」其实没发
+  if (!included) patch.is_primary = false
+  const { error } = await supabase.from('character_images').update(patch).eq('id', id)
+  if (error) throw new Error(`保存失败：${error.message}`)
+  refresh()
+}
+
 /**
  * 把一张生成结果收进人物参考照：复制到 characters/ 下，
  * 这样删任务不会影响人物，参考照也不依赖任务的清理逻辑。

@@ -19,6 +19,8 @@ import {
   describeCharacterImage,
   requestCharacterUploads,
   saveCharacter,
+  setCharacterImageIncluded,
+  setPrimaryCharacterImage,
   type CharacterFormState,
 } from './actions'
 
@@ -162,6 +164,18 @@ export function CharacterEditor({
     })
   }
 
+  /** 参考照的主图 / 发送开关，失败时弹提示 */
+  function updateImage(task: () => Promise<void>) {
+    startTransition(async () => {
+      try {
+        await task()
+        router.refresh()
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e))
+      }
+    })
+  }
+
   function adopt(assetId: string) {
     setUploadError('')
     startTransition(async () => {
@@ -280,7 +294,13 @@ export function CharacterEditor({
             <div>
               <h2 className="text-sm font-medium">参考照</h2>
               <p className="mt-0.5 text-xs text-neutral-500">
-                最多 {MAX_REFERENCE_IMAGES} 张，建议包含正脸和半身，{images.length} 张会一起发给模型
+                最多 {MAX_REFERENCE_IMAGES} 张，建议包含正脸和半身。
+                {images.length > 0 && (
+                  <>
+                    生成时发 {images.filter((x) => x.included).length} 张给模型
+                    {images.some((x) => x.isPrimary) ? '，「主图」排第一个' : '，可以把最清楚的正脸设为「主图」'}
+                  </>
+                )}
               </p>
             </div>
             <span className="text-xs text-neutral-400">{images.length} / {MAX_REFERENCE_IMAGES}</span>
@@ -295,8 +315,42 @@ export function CharacterEditor({
                   onClick={() => preview(images.map((x) => ({ url: x.url, caption: x.note || undefined })), i)}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={img.thumbUrl} alt="" className="aspect-[3/4] w-full rounded-md object-cover" />
+                  <img
+                    src={img.thumbUrl}
+                    alt=""
+                    className={`aspect-[3/4] w-full rounded-md object-cover ${img.included ? '' : 'opacity-40 grayscale'} ${img.isPrimary ? 'ring-2 ring-blue-600 ring-offset-1' : ''}`}
+                  />
                 </button>
+                {(img.isPrimary || !img.included) && (
+                  <span
+                    className={`absolute top-1 left-1 rounded px-1.5 text-xs text-white ${img.isPrimary ? 'bg-blue-600' : 'bg-neutral-500'}`}
+                  >
+                    {img.isPrimary ? '主图' : '不发送'}
+                  </span>
+                )}
+                <div className="mt-1 flex justify-between gap-1 text-xs">
+                  {img.isPrimary ? (
+                    <span className="text-blue-600">主参考照</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
+                      disabled={pending}
+                      onClick={() => updateImage(() => setPrimaryCharacterImage(img.id))}
+                    >
+                      设为主图
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
+                    disabled={pending}
+                    title={img.included ? '生成时不发这张，比如带雀斑或角度不对的旧图' : '生成时重新发这张'}
+                    onClick={() => updateImage(() => setCharacterImageIncluded(img.id, !img.included))}
+                  >
+                    {img.included ? '停用' : '启用'}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => removeImage(img.id)}
@@ -310,7 +364,7 @@ export function CharacterEditor({
                     type="button"
                     onClick={() => describeFrom(img)}
                     disabled={describing !== ''}
-                    className="absolute inset-x-1 bottom-1 rounded bg-black/60 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                    className="absolute inset-x-1 bottom-7 rounded bg-black/60 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
                   >
                     {describing === img.id ? '读取中…' : '反推外貌'}
                   </button>

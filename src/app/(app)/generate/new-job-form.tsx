@@ -79,14 +79,14 @@ export function NewJobForm({
             <option value="">不使用人物</option>
             {characters.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}（{c.images.length} 张参考照）
+                {c.name}（{c.images.filter((x) => x.included).length} 张参考照）
               </option>
             ))}
           </select>
           {character && (
-            <p className={`mt-1 text-xs ${character.images.length ? 'text-neutral-500' : 'text-amber-700'}`}>
-              {character.images.length
-                ? `会用 ${character.images.length} 张参考照，走这个模型的改图接口`
+            <p className={`mt-1 text-xs ${character.images.filter((x) => x.included).length ? 'text-neutral-500' : 'text-amber-700'}`}>
+              {character.images.filter((x) => x.included).length
+                ? `会用 ${character.images.filter((x) => x.included).length} 张参考照，走这个模型的改图接口`
                 : '这个人物还没有参考照，先用文生图生成一张定妆照，再把它加进参考照'}
             </p>
           )}
