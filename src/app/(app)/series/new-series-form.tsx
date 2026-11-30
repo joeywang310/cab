@@ -3,7 +3,7 @@
 import { useActionState, useState, useTransition } from 'react'
 import type { Character } from '@/lib/characters/types'
 import type { Connector } from '@/lib/connectors/types'
-import { IMAGE_SIZES } from '@/lib/generation/types'
+import { DEFAULT_SERIES_SIZE, IMAGE_SIZES, IMAGE_SIZE_LABELS } from '@/lib/generation/types'
 import {
   DEFAULT_SHOTS,
   MAX_SHOTS,
@@ -293,9 +293,9 @@ export function NewSeriesForm({
           </div>
           <div>
             <label className="label" htmlFor="size">尺寸</label>
-            <select id="size" name="size" className="input" defaultValue="">
+            <select id="size" name="size" className="input" defaultValue={DEFAULT_SERIES_SIZE}>
               <option value="">厂商默认</option>
-              {IMAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {IMAGE_SIZES.map((s) => <option key={s} value={s}>{IMAGE_SIZE_LABELS[s]}</option>)}
             </select>
           </div>
         </div>

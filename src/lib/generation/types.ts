@@ -54,7 +54,32 @@ export const RUNNING_TIMEOUT_MS = 6 * 60_000
 /** 套图单张允许等更久：带参考图的改图慢，中转平台排队也慢 */
 export const SERIES_TIMEOUT_MS = 20 * 60_000
 
-export const IMAGE_SIZES = ['1024x1024', '1024x1536', '1536x1024', '768x1024', '1024x768'] as const
+export const IMAGE_SIZES = [
+  '1024x1024',
+  '1024x1536',
+  '768x1024',
+  '1024x1792',
+  '1536x1024',
+  '1024x768',
+] as const
+
+export type ImageSize = (typeof IMAGE_SIZES)[number]
+
+/** 下拉框里显示的名字：写清楚横竖和比例，免得只看数字猜 */
+export const IMAGE_SIZE_LABELS: Record<ImageSize, string> = {
+  '1024x1024': '方图 1:1（1024×1024）',
+  '1024x1536': '竖图 2:3（1024×1536）',
+  '768x1024': '竖图 3:4（768×1024）',
+  '1024x1792': '竖图 9:16（1024×1792）',
+  '1536x1024': '横图 3:2（1536×1024）',
+  '1024x768': '横图 4:3（1024×768）',
+}
+
+/**
+ * 套图默认尺寸。小红书看竖图，留空用「厂商默认」时部分厂商会出方图，
+ * 同一组里横竖混在一起。2:3 是 gpt-image 系列原生支持的竖图尺寸，兼容性最好
+ */
+export const DEFAULT_SERIES_SIZE: ImageSize = '1024x1536'
 
 /** 图库里的一项：一次生成任务和它的所有图片 */
 export type GalleryItem = {

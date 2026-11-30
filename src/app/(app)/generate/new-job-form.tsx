@@ -3,7 +3,7 @@
 import { useActionState, useState } from 'react'
 import type { Character } from '@/lib/characters/types'
 import type { Connector } from '@/lib/connectors/types'
-import { IMAGE_SIZES } from '@/lib/generation/types'
+import { IMAGE_SIZES, IMAGE_SIZE_LABELS } from '@/lib/generation/types'
 import { missingVariables, renderTemplate, type PromptTemplate } from '@/lib/prompts/template'
 import { CopyButton } from '../templates/copy-button'
 import { DescribePanel } from '../templates/describe-panel'
@@ -209,7 +209,7 @@ export function NewJobForm({
               <label className="label" htmlFor="size">尺寸</label>
               <select id="size" name="size" className="input" defaultValue="">
                 <option value="">厂商默认</option>
-                {IMAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {IMAGE_SIZES.map((s) => <option key={s} value={s}>{IMAGE_SIZE_LABELS[s]}</option>)}
               </select>
             </div>
             <div>
