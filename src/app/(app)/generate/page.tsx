@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { isR2Configured } from '@/lib/env'
 import { listCharacters } from '@/lib/characters/repo'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { getJobPrompt } from '@/lib/generation/repo'
 import { listTemplates } from '@/lib/prompts/repo'
 import { NewJobForm } from './new-job-form'
@@ -41,8 +41,8 @@ async function Form({ searchParams }: { searchParams: PageProps<'/generate'>['se
   return (
     <NewJobForm
       templates={templates}
-      connectors={connectors.filter((c) => c.enabled && c.capabilities.includes('image'))}
-      visionConnectors={connectors.filter((c) => c.enabled && c.capabilities.includes('vision'))}
+      connectors={connectorsFor(connectors, 'image')}
+      visionConnectors={connectorsFor(connectors, 'vision')}
       characters={characters}
       initialTemplateId={typeof template === 'string' ? template : undefined}
       initialPrompt={fromPrompt ?? undefined}

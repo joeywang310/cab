@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { TemplateEditor } from '../template-editor'
 
 export default function NewTemplatePage() {
@@ -15,5 +15,5 @@ export default function NewTemplatePage() {
 
 async function Editor() {
   const connectors = await listConnectors()
-  return <TemplateEditor visionConnectors={connectors.filter((c) => c.enabled && c.capabilities.includes('vision'))} />
+  return <TemplateEditor visionConnectors={connectorsFor(connectors, 'vision')} />
 }

@@ -10,6 +10,10 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   vision: '识图',
 }
 
+/** 可以设默认连接器的能力：页面上选连接器的下拉框按它预选 */
+export const DEFAULTABLE = ['image', 'vision', 'text'] as const
+export type DefaultableCapability = (typeof DEFAULTABLE)[number]
+
 export const DRIVERS = ['manual', 'openai_compatible', 'anthropic'] as const
 export type DriverId = (typeof DRIVERS)[number]
 
@@ -24,6 +28,8 @@ export type Connector = {
   models: Partial<Record<Capability, string>>
   config: { website?: string }
   enabled: boolean
+  /** 在这些能力上是默认连接器 */
+  defaultFor: DefaultableCapability[]
   createdAt: string
   updatedAt: string
 }

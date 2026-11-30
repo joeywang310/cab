@@ -46,6 +46,7 @@ export async function GET() {
       ['0011', 'series_shoots?select=published_on,likes&limit=1'],
       ['0012', 'app_users?select=must_change_password,locked_until&limit=1'],
       ['0013', 'video_jobs?select=id,status&limit=1'],
+      ['0014', 'ai_connectors?select=default_for&limit=1'],
     ]
     await Promise.all(
       checks.map(async ([name, path]) => {

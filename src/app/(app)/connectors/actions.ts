@@ -9,8 +9,10 @@ import { getDriver } from '@/lib/connectors/drivers'
 import { getResolvedConnector } from '@/lib/connectors/repo'
 import {
   CAPABILITIES,
+  DEFAULTABLE,
   DRIVERS,
   type Capability,
+  type DefaultableCapability,
   type CapabilityTestResult,
   type DriverId,
   type ResolvedConnector,
@@ -142,6 +144,33 @@ export async function setConnectorEnabled(id: string, enabled: boolean) {
   refresh()
 }
 
+/** 设为 / 取消某项能力的默认连接器。同一能力只会有一个默认，切换在数据库里一个事务完成 */
+export async function setDefaultConnector(id: string, capability: DefaultableCapability, on: boolean) {
+  const { supabase } = await requireOwner()
+  const cid = z.uuid().parse(id)
+  const cap = z.enum(DEFAULTABLE).parse(capability)
+
+  if (on) {
+    const { data, error } = await supabase
+      .from('ai_connectors')
+      .select('enabled, capabilities')
+      .eq('id', cid)
+      .single()
+    if (error) throw new Error(`读取连接器失败：${error.message}`)
+    if (!data.enabled) throw new Error('已停用的连接器不能设为默认，先启用它')
+    if (!(data.capabilities as string[]).includes(cap)) throw new Error('这个连接器没有开启这项能力')
+  }
+
+  const { error } = await supabase.rpc('set_default_connector', { p_id: cid, p_capability: cap, p_on: on })
+  if (error) {
+    if (/set_default_connector|function .* does not exist|PGRST202/i.test(error.message)) {
+      throw new Error('数据库还没执行迁移 0014_connector_defaults.sql')
+    }
+    throw new Error(`设置默认失败：${error.message}`)
+  }
+  refresh()
+}
+
 export async function testConnector(id: string): Promise<TestResult> {
   const connector = await getResolvedConnector(z.uuid().parse(id))
   if (!connector) return { ok: false, message: '连接器不存在' }
@@ -180,6 +209,7 @@ async function resolveForTest(draft: Draft): Promise<{ connector: ResolvedConnec
       models: stored?.models ?? {},
       config: stored?.config ?? {},
       enabled: true,
+      defaultFor: stored?.defaultFor ?? [],
       createdAt: stored?.createdAt ?? '',
       updatedAt: stored?.updatedAt ?? '',
       apiKey: parsed.apiKey || stored?.apiKey || null,

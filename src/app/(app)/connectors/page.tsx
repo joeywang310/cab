@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { listConnectors } from '@/lib/connectors/repo'
 import { DRIVER_META } from '@/lib/connectors/meta'
-import { CAPABILITY_LABELS } from '@/lib/connectors/types'
+import { CAPABILITY_LABELS, DEFAULTABLE } from '@/lib/connectors/types'
+import { DefaultButtons } from './default-buttons'
 import { DeleteConnectorButton } from './delete-button'
 import { EnabledToggle } from './enabled-toggle'
 import { TestButton } from './test-button'
@@ -37,7 +38,31 @@ async function ConnectorList() {
     )
   }
 
+  const summary = DEFAULTABLE.map((cap) => ({
+    cap,
+    connector: connectors.find((c) => c.enabled && c.defaultFor.includes(cap)),
+  }))
+
   return (
+    <>
+    <div className="mb-4 flex flex-wrap gap-2 text-xs">
+      {summary.map(({ cap, connector }) => (
+        <span
+          key={cap}
+          className={`rounded-md border px-2.5 py-1 ${connector ? 'border-neutral-300 bg-white text-neutral-700' : 'border-dashed border-neutral-300 text-neutral-400'}`}
+        >
+          默认{CAPABILITY_LABELS[cap]}：
+          {connector ? (
+            <>
+              {connector.name}
+              {connector.models[cap] && <span className="text-neutral-400"> · {connector.models[cap]}</span>}
+            </>
+          ) : (
+            '未设置，用列表里第一个'
+          )}
+        </span>
+      ))}
+    </div>
     <div className="card divide-y divide-neutral-200">
       {connectors.map((c) => (
         <div key={c.id} className="flex items-start gap-6 p-4">
@@ -60,6 +85,7 @@ async function ConnectorList() {
               {c.baseUrl ?? c.config.website ?? (c.driver === 'anthropic' ? 'api.anthropic.com' : '—')}
               {c.apiKeyLast4 && <span className="ml-3 font-mono">****{c.apiKeyLast4}</span>}
             </div>
+            <DefaultButtons connector={c} />
           </div>
           <TestButton id={c.id} />
           <EnabledToggle id={c.id} enabled={c.enabled} />
@@ -70,5 +96,6 @@ async function ConnectorList() {
         </div>
       ))}
     </div>
+    </>
   )
 }

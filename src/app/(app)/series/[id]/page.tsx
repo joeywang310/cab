@@ -2,8 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { formatTime } from '@/lib/format'
-import { getDriver } from '@/lib/connectors/drivers'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { getSeries } from '@/lib/series/repo'
 import { listVideoJobs } from '@/lib/video/repo'
 import { defaultVideoPrompt } from '@/lib/video/types'
@@ -38,9 +37,8 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
       ?.assets.find((a) => a.type === 'image')
     return asset ? [{ assetId: asset.id, shotIndex: cell.index, thumbUrl: asset.thumbUrl }] : []
   })
-  const enabled = connectors.filter((c) => c.enabled)
-  const textConnectors = enabled.filter((c) => c.capabilities.includes('text') && getDriver(c.driver).generateText)
-  const imageConnectors = enabled.filter((c) => c.capabilities.includes('image') && getDriver(c.driver).generateImage)
+  const textConnectors = connectorsFor(connectors, 'text')
+  const imageConnectors = connectorsFor(connectors, 'image', { requireApi: true })
 
   return (
     <>

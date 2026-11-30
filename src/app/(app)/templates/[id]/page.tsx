@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { getTemplate, listVersions } from '@/lib/prompts/repo'
 import { TemplateEditor } from '../template-editor'
 
@@ -26,7 +26,7 @@ async function Editor({ params }: { params: PageProps<'/templates/[id]'>['params
       key={template.currentVersion}
       template={template}
       versions={versions}
-      visionConnectors={connectors.filter((c) => c.enabled && c.capabilities.includes('vision'))}
+      visionConnectors={connectorsFor(connectors, 'vision')}
     />
   )
 }

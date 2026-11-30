@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { CharacterEditor } from '../character-editor'
 
 export default function NewCharacterPage() {
@@ -19,6 +19,6 @@ export default function NewCharacterPage() {
 async function NewCharacterForm() {
   const connectors = await listConnectors()
   return (
-    <CharacterEditor visionConnectors={connectors.filter((c) => c.enabled && c.capabilities.includes('vision'))} />
+    <CharacterEditor visionConnectors={connectorsFor(connectors, 'vision')} />
   )
 }

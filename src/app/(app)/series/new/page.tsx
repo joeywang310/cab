@@ -1,7 +1,6 @@
 import { Suspense } from 'react'
 import { listCharacters } from '@/lib/characters/repo'
-import { getDriver } from '@/lib/connectors/drivers'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { getSeriesTemplate } from '@/lib/series/repo'
 import { NewSeriesForm } from '../new-series-form'
 
@@ -31,14 +30,13 @@ async function Form({ searchParams }: { searchParams: PageProps<'/series/new'>['
     listConnectors(),
     templateId ? getSeriesTemplate(templateId) : null,
   ])
-  const enabled = connectors.filter((c) => c.enabled)
   return (
     <NewSeriesForm
       characters={characters}
       // 套图要批量调 API，手动连接器不行
-      imageConnectors={enabled.filter((c) => c.capabilities.includes('image') && getDriver(c.driver).generateImage)}
-      textConnectors={enabled.filter((c) => c.capabilities.includes('text') && getDriver(c.driver).generateText)}
-      visionConnectors={enabled.filter((c) => c.capabilities.includes('vision') && getDriver(c.driver).describeImage)}
+      imageConnectors={connectorsFor(connectors, 'image', { requireApi: true })}
+      textConnectors={connectorsFor(connectors, 'text')}
+      visionConnectors={connectorsFor(connectors, 'vision')}
       initialCharacterId={typeof character === 'string' ? character : (template?.characterId ?? undefined)}
       template={template ?? undefined}
     />

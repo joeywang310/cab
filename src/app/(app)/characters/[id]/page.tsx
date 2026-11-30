@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { getCharacter, listCharacterRecentImages } from '@/lib/characters/repo'
-import { listConnectors } from '@/lib/connectors/repo'
+import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { CharacterEditor } from '../character-editor'
 import { DeleteCharacterButton } from './delete-button'
 
@@ -33,7 +33,7 @@ async function Content({ params }: { params: PageProps<'/characters/[id]'>['para
       </div>
       <CharacterEditor
         character={character}
-        visionConnectors={connectors.filter((c) => c.enabled && c.capabilities.includes('vision'))}
+        visionConnectors={connectorsFor(connectors, 'vision')}
         recentImages={recentImages}
       />
     </>
