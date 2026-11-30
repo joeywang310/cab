@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC_PATHS = ['/login', '/api/health']
+// /api/agent/ 是给 Muse 调用的接口，不走 cookie，靠 Bearer 令牌在路由里校验
+const PUBLIC_PATHS = ['/login', '/api/health', '/api/agent/']
 const SESSION_COOKIE = 'cab_session'
 
 /**
