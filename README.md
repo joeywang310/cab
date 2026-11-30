@@ -47,6 +47,7 @@ Vercel → 项目 → Settings → Environment Variables，把 `.env.local` 里�
 | `SUPABASE_SERVICE_ROLE_KEY` | 服务端访问数据库用，绕过 RLS。只在服务端使用，千万不要加 `NEXT_PUBLIC_` 前缀 |
 | `CONNECTOR_ENCRYPTION_KEY` | 加密连接器 API Key 的主密钥。**必须和本地用同一个值**，否则数据库里已加密的 Key 会解不开，需要重新填每家厂商的 Key |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | Cloudflare R2 |
+| `AGENT_API_TOKEN` | 可选。Muse 调视频任务接口用的令牌（至少 24 位），不配则 `/api/agent/*` 一律 401 |
 
 `packageManager` 字段在 `package.json` 里，Vercel 会自动用 pnpm 安装，不用改构建命令。
 
@@ -121,6 +122,21 @@ Vercel 各套餐的函数时长上限不同，Hobby 需要开启 Fluid Compute �
 - 改了环境变量要重新部署才生效，尤其是 `NEXT_PUBLIC_` 开头的
 - 数据库迁移不随部署执行。以后新增 `supabase/migrations/*.sql`，要手动到 Supabase SQL Editor 跑一遍
 - Vercel Hobby 免费版仅供个人非商业使用
+
+## 视频任务（交给 Muse 做）
+
+网站本身不接视频模型。套图页「生成视频」挑 1–6 张图提交后，任务进 `video_jobs` 队列，
+Muse 定时来取：领取 → 用自己的视频模型每张图出一段约 10 秒的视频 → 需要时拼成一条 → 直传 R2 → 回填。
+
+- 需要先跑迁移 `0013_video_jobs.sql`，并在 Vercel 配 `AGENT_API_TOKEN`
+- 接口（都要 `Authorization: Bearer <AGENT_API_TOKEN>`）：
+  - `GET /api/agent/video-jobs?status=pending` 列任务，带图片、人物描述和主参考照的签名地址（2 小时有效）
+  - `GET /api/agent/video-jobs/:id` 单个任务
+  - `POST /api/agent/video-jobs/:id/claim` 领取（不是排队中返回 409）
+  - `POST /api/agent/video-jobs/:id/upload-url` `{"video_bytes": n, "cover_bytes": n}` 拿 R2 直传地址（PUT，10 分钟有效）
+  - `POST /api/agent/video-jobs/:id/complete` `{"video_key": "...", "cover_key": "..."}` 完成（服务端会确认文件已在 R2）
+  - `POST /api/agent/video-jobs/:id/fail` `{"error": "原因"}`
+- 领取超过 2 小时没完成的任务，下次查询时自动放回队列
 
 ## 目录
 

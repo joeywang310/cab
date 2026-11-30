@@ -423,11 +423,19 @@ export async function deleteSeries(seriesId: string) {
     .from('assets')
     .select('r2_key, thumb_key, job:generation_jobs!inner(series_id)')
     .eq('job.series_id', id)
+  // 视频任务的结果文件也一起清
+  const { data: videos } = await supabase
+    .from('video_jobs')
+    .select('result_video_key, result_cover_key')
+    .eq('series_id', id)
   const { error } = await supabase.from('series_shoots').delete().eq('id', id)
   if (error) throw new Error(`删除失败：${error.message}`)
   // 任务和素材记录随套图级联删除，R2 文件在这里清理
   await deleteObjects(
-    (assets ?? []).flatMap((a) => [a.r2_key, a.thumb_key].filter(Boolean) as string[]),
+    [
+      ...(assets ?? []).flatMap((a) => [a.r2_key, a.thumb_key]),
+      ...(videos ?? []).flatMap((v) => [v.result_video_key, v.result_cover_key]),
+    ].filter(Boolean) as string[],
   ).catch(() => {})
   redirect('/series')
 }
