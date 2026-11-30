@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { listCharacters } from '@/lib/characters/repo'
 import { getDriver } from '@/lib/connectors/drivers'
 import { listConnectors } from '@/lib/connectors/repo'
+import { getSeriesTemplate } from '@/lib/series/repo'
 import { NewSeriesForm } from '../new-series-form'
 
 // 创建套图的 Server Action 会在 after() 里同时跑所有分镜，Hobby 上限 300 秒
@@ -22,8 +23,14 @@ export default function NewSeriesPage(props: PageProps<'/series/new'>) {
 }
 
 async function Form({ searchParams }: { searchParams: PageProps<'/series/new'>['searchParams'] }) {
-  const { character } = await searchParams
-  const [characters, connectors] = await Promise.all([listCharacters(), listConnectors()])
+  const { character, from } = await searchParams
+  // ?from=<套图 id>：以那套为模板，设定、人物、出图设置和分镜都带过来
+  const templateId = typeof from === 'string' && /^[0-9a-f-]{36}$/i.test(from) ? from : null
+  const [characters, connectors, template] = await Promise.all([
+    listCharacters(),
+    listConnectors(),
+    templateId ? getSeriesTemplate(templateId) : null,
+  ])
   const enabled = connectors.filter((c) => c.enabled)
   return (
     <NewSeriesForm
@@ -32,7 +39,8 @@ async function Form({ searchParams }: { searchParams: PageProps<'/series/new'>['
       imageConnectors={enabled.filter((c) => c.capabilities.includes('image') && getDriver(c.driver).generateImage)}
       textConnectors={enabled.filter((c) => c.capabilities.includes('text') && getDriver(c.driver).generateText)}
       visionConnectors={enabled.filter((c) => c.capabilities.includes('vision') && getDriver(c.driver).describeImage)}
-      initialCharacterId={typeof character === 'string' ? character : undefined}
+      initialCharacterId={typeof character === 'string' ? character : (template?.characterId ?? undefined)}
+      template={template ?? undefined}
     />
   )
 }

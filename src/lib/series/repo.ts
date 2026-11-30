@@ -186,3 +186,37 @@ export async function getSeriesZipSource(id: string): Promise<ZipSource | null> 
       .map(([shotIndex, v]) => ({ shotIndex, r2Key: v.key, mimeType: v.mimeType })),
   }
 }
+
+/** 「以这套为模板新建」用：只取设定和分镜，不签图片地址 */
+export type SeriesTemplate = {
+  id: string
+  title: string
+  theme: string
+  characterId: string | null
+  connectorId: string | null
+  model: string | null
+  size: string | null
+  shots: Shot[]
+}
+
+export async function getSeriesTemplate(id: string): Promise<SeriesTemplate | null> {
+  const { supabase } = await requireOwner()
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('id, title, theme, character_id, connector_id, shots, params')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const params = (data.params ?? {}) as Job['params']
+  return {
+    id: data.id as string,
+    title: data.title as string,
+    theme: data.theme as string,
+    characterId: (data.character_id as string | null) ?? null,
+    connectorId: (data.connector_id as string | null) ?? null,
+    model: params.model ?? null,
+    size: params.size ?? null,
+    shots: ((data.shots ?? []) as Shot[]).map((s, i) => ({ index: i + 1, shot: s.shot })),
+  }
+}

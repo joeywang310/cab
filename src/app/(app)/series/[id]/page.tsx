@@ -44,6 +44,9 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
               .join(' · ')}
           </p>
         </div>
+        <Link href={`/series/new?from=${series.id}`} className="btn" title="设定、人物、出图设置和分镜都带过去，只改场景和服装">
+          以这套为模板新建
+        </Link>
         <a href={`/api/series/${series.id}/zip`} className="btn" download>
           打包下载
         </a>

@@ -15,6 +15,7 @@ import {
 import { createSeries, planShots, type CreateSeriesState } from './actions'
 import { ReferencePanel } from './reference-panel'
 import { useConfirm } from '@/components/confirm'
+import type { SeriesTemplate } from '@/lib/series/repo'
 
 function FieldError({ errors }: { errors?: string[] }) {
   return errors?.length ? <p className="field-error">{errors[0]}</p> : null
@@ -26,24 +27,29 @@ export function NewSeriesForm({
   textConnectors,
   visionConnectors,
   initialCharacterId,
+  template,
 }: {
   characters: Character[]
   imageConnectors: Connector[]
   textConnectors: Connector[]
   visionConnectors: Connector[]
   initialCharacterId?: string
+  /** 以某套为模板新建时带过来的设定和分镜 */
+  template?: SeriesTemplate
 }) {
   const [state, formAction, pending] = useActionState<CreateSeriesState, FormData>(createSeries, {})
   const confirm = useConfirm()
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(template ? `${template.title}（新）` : '')
   const [characterId, setCharacterId] = useState(
     characters.some((c) => c.id === initialCharacterId) ? initialCharacterId! : '',
   )
-  const [theme, setTheme] = useState('')
-  const [count, setCount] = useState(DEFAULT_SHOTS)
+  const [theme, setTheme] = useState(template?.theme ?? '')
+  const [count, setCount] = useState(template?.shots.length || DEFAULT_SHOTS)
   const [planConnectorId, setPlanConnectorId] = useState(textConnectors[0]?.id ?? '')
-  const [connectorId, setConnectorId] = useState(imageConnectors[0]?.id ?? '')
-  const [shots, setShots] = useState<Shot[]>([])
+  const [connectorId, setConnectorId] = useState(
+    imageConnectors.find((c) => c.id === template?.connectorId)?.id ?? imageConnectors[0]?.id ?? '',
+  )
+  const [shots, setShots] = useState<Shot[]>(template?.shots ?? [])
   const [planError, setPlanError] = useState('')
   const [planning, startPlanning] = useTransition()
   // 从参考照拆出来的第 1 张分镜；规划时固定放在第一个
@@ -126,6 +132,12 @@ export function NewSeriesForm({
       <input type="hidden" name="shots" value={JSON.stringify(filledShots)} />
 
       <div className="flex flex-col gap-6">
+        {template && (
+          <div className="card border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+            以「{template.title}」为模板：本组设定、人物、出图设置和 {template.shots.length} 个分镜都已带过来。
+            一般只要改本组设定里的场景和服装，分镜里提到旧场景的道具（比如落叶、长椅）顺手改掉就行
+          </div>
+        )}
         <ReferencePanel visionConnectors={visionConnectors} onResult={applyReference} busy={planning} />
 
         <div className="card flex flex-col gap-5 p-6">
@@ -288,12 +300,13 @@ export function NewSeriesForm({
               id="model"
               name="model"
               className="input"
+              defaultValue={template?.model ?? ''}
               placeholder={connector?.models.image ?? '必填'}
             />
           </div>
           <div>
             <label className="label" htmlFor="size">尺寸</label>
-            <select id="size" name="size" className="input" defaultValue={DEFAULT_SERIES_SIZE}>
+            <select id="size" name="size" className="input" defaultValue={template ? (template.size ?? '') : DEFAULT_SERIES_SIZE}>
               <option value="">厂商默认</option>
               {IMAGE_SIZES.map((s) => <option key={s} value={s}>{IMAGE_SIZE_LABELS[s]}</option>)}
             </select>
