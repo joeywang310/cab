@@ -5,10 +5,13 @@ import { formatTime } from '@/lib/format'
 import { getDriver } from '@/lib/connectors/drivers'
 import { listConnectors } from '@/lib/connectors/repo'
 import { getSeries } from '@/lib/series/repo'
+import { listVideoJobs } from '@/lib/video/repo'
+import { defaultVideoPrompt } from '@/lib/video/types'
 import { SeriesBoard, DeleteSeriesButton } from './series-board'
 import { PublishPanel } from './publish-panel'
 import { SeriesCaptionPanel } from './series-caption'
 import { SeriesEditor } from './series-editor'
+import { VideoPanel, type VideoSourceImage } from './video-panel'
 
 // 看板上的「重新生成」会在 after() 里调 API 出图
 export const maxDuration = 300
@@ -28,6 +31,13 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   const [series, connectors] = await Promise.all([getSeries(id), listConnectors()])
   if (!series) notFound()
+  const videoJobs = await listVideoJobs(series.id, series.title)
+  // 每个分镜取最新一次成功的第一张图，当视频的起始画面
+  const videoImages: VideoSourceImage[] = series.cells.flatMap((cell) => {
+    const asset = cell.jobs.find((j) => j.status === 'succeeded' && j.assets.some((a) => a.type === 'image'))
+      ?.assets.find((a) => a.type === 'image')
+    return asset ? [{ assetId: asset.id, shotIndex: cell.index, thumbUrl: asset.thumbUrl }] : []
+  })
   const enabled = connectors.filter((c) => c.enabled)
   const textConnectors = enabled.filter((c) => c.capabilities.includes('text') && getDriver(c.driver).generateText)
   const imageConnectors = enabled.filter((c) => c.capabilities.includes('image') && getDriver(c.driver).generateImage)
@@ -67,6 +77,12 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
 
       <SeriesCaptionPanel seriesId={series.id} caption={series.caption} textConnectors={textConnectors} />
       <PublishPanel seriesId={series.id} publish={series.publish} />
+      <VideoPanel
+        seriesId={series.id}
+        images={videoImages}
+        defaultPrompt={defaultVideoPrompt(series.theme)}
+        jobs={videoJobs}
+      />
 
       <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
       <SeriesBoard series={series} />
