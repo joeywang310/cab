@@ -6,10 +6,16 @@ AI 生成图片、视频，整理后手动发布到小红书、抖音、B站。N
 
 ## 本地启动
 
-1. 在 Supabase 新建项目，SQL Editor 里依次执行 `supabase/migrations/*.sql`。0008 会建用户表并初始化一个账号：**admin / cab-admin-2026**
+1. 在 Supabase 新建项目，SQL Editor 里依次执行 `supabase/migrations/*.sql`。0008 会建用户表并初始化一个 `admin` 账号（迁移里只存密码哈希，README 不再写明文）。想自己设初始密码，在 SQL Editor 里把 `app_users.password_hash` 换成下面命令生成的哈希：
+
+   ```bash
+   node -e "const c=require('crypto');const s=c.randomBytes(16);console.log('scrypt\$'+s.toString('base64')+'\$'+c.scryptSync(process.argv[1],s,64).toString('base64'))" '你的新密码'
+   ```
+
+   0012 加了登录次数限制，还在用 0008 默认密码的账号第一次登录后必须先改密码
 2. `cp .env.example .env.local` 并填写。`SUPABASE_SERVICE_ROLE_KEY` 在 Supabase → 项目设置 → API → `service_role` 里（只放服务端，别加 `NEXT_PUBLIC_` 前缀）；`CONNECTOR_ENCRYPTION_KEY` 生成一次后不要再改，否则已保存的 API Key 无法解密
-3. `pnpm install && pnpm dev`，用 `admin` / `cab-admin-2026` 登录
-4. 登录后到「账号」页改密码，初始密码只用于第一次进入
+3. `pnpm install && pnpm dev`，用 `admin` 和初始密码登录，系统会先要求改密码
+4. 改完密码才能使用其他功能，初始密码只用于第一次进入。连续输错 5 次账号锁 15 分钟，同一 IP 15 分钟内失败 20 次会被暂时拒绝
 
 ## 配置 Cloudflare R2
 
@@ -65,7 +71,7 @@ Vercel → 项目 → Settings → Environment Variables，把 `.env.local` 里�
 
 自建用户表、会话表和账号初始化都在 `supabase/migrations/0008_app_users.sql` 里。没跑的话登录页会一直提示「账号或密码不对」，`/api/health` 会显示 `缺少表`。
 
-跑完用 `admin` / `cab-admin-2026` 登录，然后到「账号」页改密码。
+跑完再跑 0009 以后的迁移，然后用 `admin` 和初始密码登录，系统会强制先改密码。**仓库是公开的，初始密码等于公开的，一定要改。**
 
 **R2 的 CORS 要加线上域名**
 
@@ -100,7 +106,7 @@ Vercel 各套餐的函数时长上限不同，Hobby 需要开启 Fluid Compute �
 
 ### 6. 上线后过一遍
 
-1. 用 `admin` / `cab-admin-2026` 登录，然后到「账号」页改密码
+1. 用 `admin` 和初始密码登录，按提示改密码
 2. 「AI 连接器」→ 新建或编辑 → 拉模型列表 → 文本、图片、识图各点一次测试
 3. 「模版提示词」上传一张参考图，确认能自动填名称和提示词
 4. 「生成图片」跑一张，确认图片存进了 R2（生成记录里能看到缩略图）
@@ -129,4 +135,4 @@ Vercel 各套餐的函数时长上限不同，Hobby 需要开启 Fluid Compute �
 - `src/app/(app)/series/` 套图新建、看板（单张重新生成）、分镜编辑和 AI 重新规划
 - `src/app/(app)/gallery/` 图库瀑布流和详情弹窗
 - `src/lib/zip.ts` 打包下载用的最小 ZIP 实现；`src/app/api/series/[id]/zip/` 是下载接口
-- `supabase/migrations/` 数据库迁移，0001–0007 按顺序执行
+- `supabase/migrations/` 数据库迁移，0001–0012 按顺序执行

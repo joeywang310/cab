@@ -40,7 +40,7 @@ as $$
   select id from public.app_users order by created_at limit 1
 $$;
 
--- 初始化账号：admin / cab-admin-2026
+-- 初始化账号 admin。初始密码只用于第一次登录，0012 会强制改密码
 -- 登录后到「账号」页改密码，改完这条注释就没意义了
 insert into public.app_users (username, password_hash)
 values (

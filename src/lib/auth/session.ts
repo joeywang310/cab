@@ -42,14 +42,18 @@ export async function readSession(supabase: SupabaseClient) {
 
   const { data, error } = await supabase
     .from('app_sessions')
-    .select('user_id, expires_at, user:app_users(username)')
+    .select('user_id, expires_at, user:app_users(username, must_change_password)')
     .eq('token_hash', hashToken(token))
     .maybeSingle()
   if (error || !data) return null
   if (new Date(data.expires_at).getTime() <= Date.now()) return null
 
-  const user = data.user as unknown as { username: string } | null
-  return { userId: data.user_id as string, username: user?.username ?? '' }
+  const user = data.user as unknown as { username: string; must_change_password: boolean | null } | null
+  return {
+    userId: data.user_id as string,
+    username: user?.username ?? '',
+    mustChangePassword: user?.must_change_password ?? false,
+  }
 }
 
 /** 退出登录：删数据库里的会话，再清 cookie */
@@ -58,4 +62,13 @@ export async function destroySession(supabase: SupabaseClient) {
   const token = jar.get(SESSION_COOKIE)?.value
   if (token) await supabase.from('app_sessions').delete().eq('token_hash', hashToken(token))
   jar.delete(SESSION_COOKIE)
+}
+
+/** 改密码后踢掉这个用户在其他设备上的会话，当前这条保留 */
+export async function destroyOtherSessions(supabase: SupabaseClient, userId: string) {
+  const jar = await cookies()
+  const token = jar.get(SESSION_COOKIE)?.value
+  let query = supabase.from('app_sessions').delete().eq('user_id', userId)
+  if (token) query = query.neq('token_hash', hashToken(token))
+  await query
 }
