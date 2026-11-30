@@ -7,7 +7,7 @@ import { requireOwner } from '@/lib/auth'
 import { getDriver } from '@/lib/connectors/drivers'
 import { getResolvedConnector } from '@/lib/connectors/repo'
 import { characterImageKey, characterThumbKey, isCharacterImageKey } from '@/lib/characters/keys'
-import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
+import { MAX_REFERENCE_IMAGES, parseTags } from '@/lib/characters/types'
 import { MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
 import { deleteObjects, getObjectBytes, headObjectSize, presignUpload, putObject } from '@/lib/storage/r2'
 
@@ -26,10 +26,6 @@ const characterSchema = z.object({
   description: z.string().trim().max(2000),
   tags: z.string().trim().max(200),
 })
-
-function parseTags(value: string) {
-  return [...new Set(value.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean))]
-}
 
 export async function saveCharacter(_prev: CharacterFormState, formData: FormData): Promise<CharacterFormState> {
   const { supabase } = await requireOwner()

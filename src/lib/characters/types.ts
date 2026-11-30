@@ -33,3 +33,11 @@ export const MAX_REFERENCE_IMAGES = 6
 export function sortReferenceImages<T extends { isPrimary: boolean; createdAt: string }>(images: T[]): T[] {
   return [...images].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.createdAt.localeCompare(b.createdAt))
 }
+
+/**
+ * 把输入框里的标签拆成数组。中英文逗号、顿号、分号、换行和空格都算分隔符，
+ * 页面预览和服务端保存用同一个函数，看到的就是存进去的
+ */
+export function parseTags(value: string): string[] {
+  return [...new Set(value.split(/[,，、;；\s]+/).map((t) => t.trim()).filter(Boolean))].slice(0, 20)
+}

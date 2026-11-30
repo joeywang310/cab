@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import type { Character, CharacterImage } from '@/lib/characters/types'
-import { MAX_REFERENCE_IMAGES } from '@/lib/characters/types'
+import { MAX_REFERENCE_IMAGES, parseTags } from '@/lib/characters/types'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
 import { FileDrop } from '@/components/file-drop'
@@ -43,7 +43,23 @@ export function CharacterEditor({
   const [pending, startTransition] = useTransition()
   const [name, setName] = useState(character?.name ?? '')
   const [description, setDescription] = useState(character?.description ?? '')
-  const [tags, setTags] = useState((character?.tags ?? []).join(', '))
+  const [tags, setTags] = useState((character?.tags ?? []).join('，'))
+  // 服务端数据变了（别处保存、刷新）而本地没改过时，跟着更新，不要拿旧值覆盖回去
+  const [synced, setSynced] = useState({
+    name: character?.name ?? '',
+    description: character?.description ?? '',
+    tags: (character?.tags ?? []).join('，'),
+  })
+  if (character) {
+    const server = { name: character.name, description: character.description, tags: character.tags.join('，') }
+    if (server.name !== synced.name || server.description !== synced.description || server.tags !== synced.tags) {
+      if (name === synced.name) setName(server.name)
+      if (description === synced.description) setDescription(server.description)
+      if (parseTags(tags).join('，') === parseTags(synced.tags).join('，')) setTags(server.tags)
+      setSynced(server)
+    }
+  }
+  const [uploadProgress, setUploadProgress] = useState('')
   // 参考照只从 props 取：增删后 router.refresh() 会带来新数据，避免两份状态不一致
   const images: CharacterImage[] = character?.images ?? []
   const [uploading, setUploading] = useState(false)
@@ -96,32 +112,47 @@ export function CharacterEditor({
     return ''
   }
 
-  /** 签名、直传 R2、登记到人物。失败时抛错，由调用方展示 */
+  /**
+   * 签名、直传 R2、登记到人物，一张一张来。
+   * 以前多张并行上传会报「Failed to fetch」（单张没问题），改成串行，
+   * 哪张失败就停在哪张，前面传好的已经登记，不会白传。失败时抛错，由调用方展示
+   */
   async function uploadTo(characterId: string, files: File[]) {
-    const res = await requestCharacterUploads(
-      characterId,
-      files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
-    )
-    if (!res.tickets) throw new Error(res.error ?? '签发上传地址失败')
-    const results = await Promise.all(
-      res.tickets.map(async (t, i) => {
-        const file = files[i]
-        let put: Response
-        try {
-          put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
-        } catch {
-          throw new Error('上传被浏览器拦截，通常是 R2 的 CORS 没加当前域名')
-        }
-        if (!put.ok) throw new Error(`上传失败：HTTP ${put.status}`)
-        // 缩略图失败不影响原图
-        const hasThumb = await downscale(file, 480, 0.8)
-          .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
-          .then((r) => r.ok)
-          .catch(() => false)
-        return { imageId: t.imageId, key: t.key, type: t.contentType, hasThumb, ...(await readDimensions(file)) }
-      }),
-    )
-    await completeCharacterUploads(characterId, results)
+    for (const [i, file] of files.entries()) {
+      setUploadProgress(files.length > 1 ? `${i + 1}/${files.length}` : '')
+      try {
+        await uploadOne(characterId, file)
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e)
+        throw new Error(
+          files.length > 1
+            ? `第 ${i + 1} 张「${file.name}」上传失败：${reason}${i > 0 ? `（前 ${i} 张已上传）` : ''}`
+            : reason,
+        )
+      }
+    }
+    setUploadProgress('')
+  }
+
+  async function uploadOne(characterId: string, file: File) {
+    const res = await requestCharacterUploads(characterId, [{ name: file.name, type: file.type, size: file.size }])
+    const t = res.tickets?.[0]
+    if (!t) throw new Error(res.error ?? '签发上传地址失败')
+    let put: Response
+    try {
+      put = await fetch(t.url, { method: 'PUT', body: file, headers: { 'Content-Type': t.contentType } })
+    } catch {
+      throw new Error('上传被浏览器拦截，通常是 R2 的 CORS 没加当前域名')
+    }
+    if (!put.ok) throw new Error(`上传失败：HTTP ${put.status}`)
+    // 缩略图失败不影响原图
+    const hasThumb = await downscale(file, 480, 0.8)
+      .then((thumb) => fetch(t.thumbUrl, { method: 'PUT', body: thumb, headers: { 'Content-Type': 'image/jpeg' } }))
+      .then((r) => r.ok)
+      .catch(() => false)
+    await completeCharacterUploads(characterId, [
+      { imageId: t.imageId, key: t.key, type: t.contentType, hasThumb, ...(await readDimensions(file)) },
+    ])
   }
 
   function upload(fileList: FileList | File[]) {
@@ -139,6 +170,10 @@ export function CharacterEditor({
       return
     }
 
+    if (images.length + files.length > MAX_REFERENCE_IMAGES) {
+      return setUploadError(`最多 ${MAX_REFERENCE_IMAGES} 张参考照，现在有 ${images.length} 张，这次最多再传 ${MAX_REFERENCE_IMAGES - images.length} 张`)
+    }
+
     setUploading(true)
     startTransition(async () => {
       try {
@@ -147,8 +182,11 @@ export function CharacterEditor({
         router.refresh()
       } catch (e) {
         setUploadError(e instanceof Error ? e.message : String(e))
+        // 前面传好的几张要刷出来
+        router.refresh()
       } finally {
         setUploading(false)
+        setUploadProgress('')
       }
     })
   }
@@ -251,14 +289,22 @@ export function CharacterEditor({
         </div>
 
         <div>
-          <label className="label" htmlFor="tags">标签（可选，用逗号分隔）</label>
+          <label className="label" htmlFor="tags">标签（可选，中英文逗号、顿号或空格分隔）</label>
           <input
             id="tags"
             className="input"
             value={tags}
             onChange={(e) => setTags(e.target.value)}
-            placeholder="清纯, 日系, 少女感"
+            placeholder="清纯，日系，少女感"
           />
+          {parseTags(tags).length > 0 && (
+            <p className="mt-1 flex flex-wrap gap-1">
+              {parseTags(tags).map((t) => (
+                <span key={t} className="rounded bg-neutral-100 px-1.5 text-xs text-neutral-600">{t}</span>
+              ))}
+              <span className="text-xs text-neutral-400">← 保存后的标签</span>
+            </p>
+          )}
         </div>
 
         {describeConnectorId === '' && visionConnectors.length === 0 && (
@@ -379,7 +425,7 @@ export function CharacterEditor({
                 onFiles={upload}
                 className="flex aspect-[3/4] flex-col items-center justify-center text-xs"
               >
-                {uploading ? '上传中…' : '＋ 上传'}
+                {uploading ? `上传中${uploadProgress ? ` ${uploadProgress}` : ''}…` : '＋ 上传'}
               </FileDrop>
             )}
           </div>
