@@ -686,3 +686,40 @@ export async function generateSeriesCaption(
     return { error: `生成文案失败：${e instanceof Error ? e.message : String(e)}` }
   }
 }
+
+const count = z.number().int().min(0).max(100_000_000).nullable()
+const publishSchema = z.object({
+  seriesId: z.uuid(),
+  /** null 表示取消发布标记 */
+  publishedOn: z.iso.date('日期格式不对').nullable(),
+  platform: z.string().trim().max(20).optional(),
+  url: z.union([z.url('链接格式不对').max(500), z.literal('')]).optional(),
+  likes: count.optional(),
+  collects: count.optional(),
+  comments: count.optional(),
+})
+
+/** 记录发布日期和手动填的互动数据；publishedOn 传 null 就清掉整条记录 */
+export async function saveSeriesPublish(input: z.input<typeof publishSchema>): Promise<{ error?: string }> {
+  const { supabase } = await requireOwner()
+  const parsed = publishSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const row = v.publishedOn
+    ? {
+        published_on: v.publishedOn,
+        publish_platform: v.platform || '小红书',
+        publish_url: v.url || null,
+        likes: v.likes ?? null,
+        collects: v.collects ?? null,
+        comments: v.comments ?? null,
+        stats_updated_at: new Date().toISOString(),
+      }
+    : { published_on: null, publish_url: null, likes: null, collects: null, comments: null, stats_updated_at: null }
+
+  const { error } = await supabase.from('series_shoots').update(row).eq('id', v.seriesId)
+  if (error) return { error: `保存失败：${error.message}` }
+  refresh()
+  return {}
+}

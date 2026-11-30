@@ -49,6 +49,19 @@ async function SeriesList() {
                 .join(' · ')}
             </p>
             <p className="mt-0.5 text-xs text-neutral-400">{formatTime(s.createdAt)}</p>
+            {s.publish.publishedOn && (
+              <p className="mt-1 text-xs text-green-700">
+                {s.publish.publishedOn.slice(5).replace('-', '/')} 已发{s.publish.platform}
+                {[
+                  s.publish.likes != null && `赞 ${s.publish.likes}`,
+                  s.publish.collects != null && `藏 ${s.publish.collects}`,
+                  s.publish.comments != null && `评 ${s.publish.comments}`,
+                ]
+                  .filter(Boolean)
+                  .map((x) => ` · ${x}`)
+                  .join('')}
+              </p>
+            )}
           </div>
         </Link>
       ))}

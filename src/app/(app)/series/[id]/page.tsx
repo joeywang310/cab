@@ -6,6 +6,7 @@ import { getDriver } from '@/lib/connectors/drivers'
 import { listConnectors } from '@/lib/connectors/repo'
 import { getSeries } from '@/lib/series/repo'
 import { SeriesBoard, DeleteSeriesButton } from './series-board'
+import { PublishPanel } from './publish-panel'
 import { SeriesCaptionPanel } from './series-caption'
 import { SeriesEditor } from './series-editor'
 
@@ -65,6 +66,7 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
       </details>
 
       <SeriesCaptionPanel seriesId={series.id} caption={series.caption} textConnectors={textConnectors} />
+      <PublishPanel seriesId={series.id} publish={series.publish} />
 
       <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
       <SeriesBoard series={series} />
