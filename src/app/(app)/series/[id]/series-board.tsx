@@ -127,6 +127,11 @@ function Cell({ seriesId, cell, gallery }: { seriesId: string; cell: ShotCell; g
           </p>
         )}
 
+        {cell.rewrittenFrom && !editing && (
+          <p className="text-xs text-amber-700" title={`原分镜：${cell.rewrittenFrom}`}>
+            原分镜被内容审核拒绝，已自动改写重试。原句：<span className="text-neutral-500">{cell.rewrittenFrom}</span>
+          </p>
+        )}
         {failed && latest.error && (
           <p className="line-clamp-3 text-xs break-all text-red-600" title={latest.error}>{latest.error}</p>
         )}

@@ -9,6 +9,8 @@ export type Shot = {
   index: number
   /** 这一张独有的部分：景别、角度、动作、表情、道具 */
   shot: string
+  /** 被内容审核拒绝后自动改写过：这里存改写前的原句 */
+  rewrittenFrom?: string
 }
 
 export function planSystemPrompt(count: number) {
