@@ -3,6 +3,7 @@ import { requireOwner } from '@/lib/auth'
 import { expireStaleJobs, toAsset, type AssetRow } from '@/lib/generation/repo'
 import type { Asset, Job } from '@/lib/generation/types'
 import { presignRead } from '@/lib/storage/r2'
+import type { SeriesCaption } from './caption'
 import type { Shot } from './plan'
 
 export type ShotJob = {
@@ -27,6 +28,7 @@ export type Series = {
   connectorName: string | null
   params: Job['params']
   createdAt: string
+  caption: SeriesCaption | null
   cells: ShotCell[]
 }
 
@@ -56,7 +58,7 @@ export async function getSeries(id: string): Promise<Series | null> {
   await expireStaleJobs(supabase)
   const { data, error } = await supabase
     .from('series_shoots')
-    .select(`id, title, theme, character_id, connector_id, shots, params, created_at,
+    .select(`id, title, theme, character_id, connector_id, shots, params, created_at, caption,
       character:characters(name),
       connector:ai_connectors(name),
       jobs:generation_jobs(id, shot_index, status, error, prompt, created_at,
@@ -75,6 +77,7 @@ export async function getSeries(id: string): Promise<Series | null> {
     shots: Shot[]
     params: Job['params']
     created_at: string
+    caption: SeriesCaption | null
     character: { name: string } | null
     connector: { name: string } | null
     jobs: JobRow[]
@@ -102,6 +105,7 @@ export async function getSeries(id: string): Promise<Series | null> {
     connectorName: row.connector?.name ?? null,
     params: row.params ?? {},
     createdAt: row.created_at,
+    caption: row.caption ?? null,
     cells: (row.shots ?? []).map((s) => ({ ...s, jobs: jobsByShot.get(s.index) ?? [] })),
   }
 }

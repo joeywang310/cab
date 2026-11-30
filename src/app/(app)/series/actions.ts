@@ -25,6 +25,7 @@ import {
   type Shot,
   type ThemeFromImage,
 } from '@/lib/series/plan'
+import { CAPTION_SYSTEM, captionUserPrompt, parseCaptionResponse, type SeriesCaption } from '@/lib/series/caption'
 import { isModerationError, parseRewrite, REWRITE_SYSTEM, rewriteUserPrompt } from '@/lib/series/rewrite'
 import { deleteObjects } from '@/lib/storage/r2'
 
@@ -627,4 +628,61 @@ export async function regenerateSeriesShots(input: z.input<typeof regenerateSeri
   }
   after(() => runLimited(created.map((j, i) => () => runShot(ctx, j, targets[i]))))
   refresh()
+}
+
+const captionSchema = z.object({
+  seriesId: z.uuid(),
+  connectorId: z.uuid('请选择写文案的文本连接器'),
+})
+
+/** 用文本模型写小红书文案（两个标题、正文、话题），存到套图上 */
+export async function generateSeriesCaption(
+  input: z.input<typeof captionSchema>,
+): Promise<{ caption?: SeriesCaption; error?: string }> {
+  const { supabase } = await requireOwner()
+  const parsed = captionSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const connector = await getResolvedConnector(v.connectorId)
+  if (!connector || !connector.enabled || !connector.capabilities.includes('text')) {
+    return { error: '连接器不存在、已停用，或没有开启文本能力' }
+  }
+  const driver = getDriver(connector.driver)
+  if (!driver.generateText) return { error: '该连接器不支持文本生成' }
+
+  const { data, error } = await supabase
+    .from('series_shoots')
+    .select('title, theme, shots, character:characters(name)')
+    .eq('id', v.seriesId)
+    .single()
+  if (error) return { error: `读取套图失败：${error.message}` }
+  const character = data.character as unknown as { name: string } | null
+
+  try {
+    const text = await driver.generateText(connector, {
+      messages: [
+        { role: 'system', content: CAPTION_SYSTEM },
+        {
+          role: 'user',
+          content: captionUserPrompt({
+            title: data.title as string,
+            theme: data.theme as string,
+            characterName: character?.name,
+            shots: ((data.shots ?? []) as Shot[]).map((s) => s.shot),
+          }),
+        },
+      ],
+      maxTokens: PLAN_MAX_TOKENS,
+    })
+    const result = parseCaptionResponse(text)
+    if (!result) return { error: '模型没有按格式返回文案，再点一次试试' }
+    const caption: SeriesCaption = { ...result, generatedAt: new Date().toISOString() }
+    const { error: saveError } = await supabase.from('series_shoots').update({ caption }).eq('id', v.seriesId)
+    if (saveError) return { error: `保存文案失败：${saveError.message}` }
+    refresh()
+    return { caption }
+  } catch (e) {
+    return { error: `生成文案失败：${e instanceof Error ? e.message : String(e)}` }
+  }
 }

@@ -6,6 +6,7 @@ import { getDriver } from '@/lib/connectors/drivers'
 import { listConnectors } from '@/lib/connectors/repo'
 import { getSeries } from '@/lib/series/repo'
 import { SeriesBoard, DeleteSeriesButton } from './series-board'
+import { SeriesCaptionPanel } from './series-caption'
 import { SeriesEditor } from './series-editor'
 
 // 看板上的「重新生成」会在 after() 里调 API 出图
@@ -62,6 +63,8 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
         <summary className="cursor-pointer font-medium">本组设定</summary>
         <p className="mt-2 leading-relaxed whitespace-pre-wrap text-neutral-700">{series.theme}</p>
       </details>
+
+      <SeriesCaptionPanel seriesId={series.id} caption={series.caption} textConnectors={textConnectors} />
 
       <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
       <SeriesBoard series={series} />
