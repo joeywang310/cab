@@ -32,7 +32,13 @@ export async function putObject(key: string, body: Uint8Array, contentType: stri
  * 浏览器直传用的预签名 PUT 地址，文件不经过 Vercel（函数请求体上限 4.5MB）。
  * 签名包含 Content-Type 和 Content-Length，上传时必须完全一致。
  */
-export async function presignUpload(key: string, contentType: string, contentLength?: number) {
+export async function presignUpload(
+  key: string,
+  contentType: string,
+  contentLength?: number,
+  /** 地址有效期，默认 10 分钟；大文件（视频）传得慢，调用方自己放宽 */
+  expiresIn = 600,
+) {
   return getSignedUrl(
     s3(),
     new PutObjectCommand({
@@ -41,7 +47,7 @@ export async function presignUpload(key: string, contentType: string, contentLen
       ContentType: contentType,
       ...(contentLength !== undefined && { ContentLength: contentLength }),
     }),
-    { expiresIn: 600 },
+    { expiresIn },
   )
 }
 
@@ -72,6 +78,13 @@ export async function getObjectBytes(key: string): Promise<Uint8Array> {
   const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
   if (!res.Body) throw new Error(`R2 对象 ${key} 没有内容`)
   return new Uint8Array(await res.Body.transformToByteArray())
+}
+
+/** 流式读取对象：打包下载时用，不把大文件整个读进内存 */
+export async function getObjectStream(key: string): Promise<ReadableStream<Uint8Array>> {
+  const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
+  if (!res.Body) throw new Error(`R2 对象 ${key} 没有内容`)
+  return res.Body.transformToWebStream() as ReadableStream<Uint8Array>
 }
 
 export async function headObjectSize(key: string): Promise<number | null> {

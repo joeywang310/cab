@@ -4,6 +4,9 @@ export const MAX_VIDEO_CLIPS = 6
 /** Muse 领了任务超过这么久没交，当作卡住，放回队列 */
 export const CLAIM_TIMEOUT_MS = 2 * 3600_000
 
+/** 视频直传 R2 的地址有效期。上限 300MB，30 分钟要求上行大约 1.4Mbps 以上 */
+export const VIDEO_UPLOAD_EXPIRES_SECONDS = 30 * 60
+
 export const VIDEO_STATUSES = ['pending', 'claimed', 'done', 'failed', 'cancelled'] as const
 export type VideoJobStatus = (typeof VIDEO_STATUSES)[number]
 

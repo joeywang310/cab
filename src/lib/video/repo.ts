@@ -5,6 +5,7 @@ import { sortReferenceImages } from '@/lib/characters/types'
 import { headObjectSize, presignRead, presignUpload } from '@/lib/storage/r2'
 import {
   CLAIM_TIMEOUT_MS,
+  VIDEO_UPLOAD_EXPIRES_SECONDS,
   MAX_COVER_BYTES,
   MAX_VIDEO_BYTES,
   videoCoverKey,
@@ -233,12 +234,20 @@ export async function uploadUrls(id: string, videoBytes: number, coverBytes?: nu
   const videoKey = videoResultKey(id)
   const coverKey = videoCoverKey(id)
   return {
-    video: { key: videoKey, url: await presignUpload(videoKey, 'video/mp4', videoBytes), contentType: 'video/mp4' },
+    video: {
+      key: videoKey,
+      url: await presignUpload(videoKey, 'video/mp4', videoBytes, VIDEO_UPLOAD_EXPIRES_SECONDS),
+      contentType: 'video/mp4',
+    },
     cover:
       coverBytes !== undefined
-        ? { key: coverKey, url: await presignUpload(coverKey, 'image/jpeg', coverBytes), contentType: 'image/jpeg' }
+        ? {
+            key: coverKey,
+            url: await presignUpload(coverKey, 'image/jpeg', coverBytes, VIDEO_UPLOAD_EXPIRES_SECONDS),
+            contentType: 'image/jpeg',
+          }
         : null,
-    expiresInSeconds: 600,
+    expiresInSeconds: VIDEO_UPLOAD_EXPIRES_SECONDS,
   }
 }
 

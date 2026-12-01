@@ -133,7 +133,7 @@ Muse 定时来取：领取 → 用自己的视频模型每张图出一段约 10 
   - `GET /api/agent/video-jobs?status=pending` 列任务，带图片、人物描述和主参考照的签名地址（2 小时有效）
   - `GET /api/agent/video-jobs/:id` 单个任务
   - `POST /api/agent/video-jobs/:id/claim` 领取（不是排队中返回 409）
-  - `POST /api/agent/video-jobs/:id/upload-url` `{"video_bytes": n, "cover_bytes": n}` 拿 R2 直传地址（PUT，10 分钟有效）
+  - `POST /api/agent/video-jobs/:id/upload-url` `{"video_bytes": n, "cover_bytes": n}` 拿 R2 直传地址（PUT，30 分钟有效，过期重新调用即可）
   - `POST /api/agent/video-jobs/:id/complete` `{"video_key": "...", "cover_key": "..."}` 完成（服务端会确认文件已在 R2）
   - `POST /api/agent/video-jobs/:id/fail` `{"error": "原因"}`
 - 领取超过 2 小时没完成的任务，下次查询时自动放回队列

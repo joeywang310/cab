@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 /**
  * 拿直传 R2 的预签名地址。Vercel 函数请求体上限 4.5MB，视频不能经过这里。
  * 请求体：{"video_bytes": 12345678, "cover_bytes": 23456}（cover 可省略）
- * 上传时用 PUT，Content-Type 和 Content-Length 必须和这里一致，10 分钟内有效。
+ * 上传时用 PUT，Content-Type 和 Content-Length 必须和这里一致，30 分钟内有效（过期了再调一次拿新地址）。
  */
 export async function POST(request: Request, ctx: RouteContext<'/api/agent/video-jobs/[id]/upload-url'>) {
   if (!checkAgentToken(request)) return unauthorized()
