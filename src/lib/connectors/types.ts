@@ -52,7 +52,29 @@ export type CapabilityTestResult = TestResult & {
   reply?: string
 }
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+/** 消息内容的一段：文字，或者内嵌的图片（data URL） */
+export type ChatPart =
+  | { type: 'text'; text: string }
+  | { type: 'image'; dataUrl: string }
+
+/**
+ * 一条消息。content 可以是纯文字，也可以是多段（文字 + 图片），
+ * 支持图片的驱动会在发送前按各自的协议转换。
+ */
+export type ChatMessage = {
+  role: 'system' | 'user' | 'assistant'
+  content: string | ChatPart[]
+}
+
+/** 取消息里的纯文字，用于不支持图片的场景或拼 system */
+export function messageText(content: ChatMessage['content']): string {
+  return typeof content === 'string' ? content : content.map((p) => (p.type === 'text' ? p.text : '')).join('\n')
+}
+
+/** 消息里的图片（data URL） */
+export function messageImages(content: ChatMessage['content']): string[] {
+  return typeof content === 'string' ? [] : content.filter((p) => p.type === 'image').map((p) => p.dataUrl)
+}
 
 export type TextInput = {
   messages: ChatMessage[]

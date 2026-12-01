@@ -13,6 +13,7 @@ import {
   type ThemeFromImage,
 } from '@/lib/series/plan'
 import { createSeries, planShots, type CreateSeriesState } from './actions'
+import { SeriesChat } from './chat-panel'
 import { ReferencePanel } from './reference-panel'
 import { useConfirm } from '@/components/confirm'
 import type { SeriesTemplate } from '@/lib/series/repo'
@@ -139,6 +140,17 @@ export function NewSeriesForm({
           </div>
         )}
         <ReferencePanel visionConnectors={visionConnectors} onResult={applyReference} busy={planning} />
+
+        <SeriesChat
+          textConnectors={textConnectors}
+          visionConnectors={visionConnectors}
+          characterId={characterId || undefined}
+          theme={theme}
+          shots={filledShots.map((s) => s.shot)}
+          disabled={pending}
+          onApplyTheme={(next) => setTheme(next)}
+          onApplyShots={(list) => setShots(list.map((shot, i) => ({ index: i + 1, shot })))}
+        />
 
         <div className="card flex flex-col gap-5 p-6">
           <div className="grid grid-cols-2 gap-4">

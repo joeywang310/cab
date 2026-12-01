@@ -26,6 +26,13 @@ import {
   type ThemeFromImage,
 } from '@/lib/series/plan'
 import { CAPTION_SYSTEM, captionUserPrompt, parseCaptionResponse, type SeriesCaption } from '@/lib/series/caption'
+import {
+  CHAT_MAX_IMAGE_CHARS,
+  CHAT_MAX_IMAGES,
+  CHAT_MAX_TEXT,
+  CHAT_MAX_TURNS,
+  chatSystemPrompt,
+} from '@/lib/series/chat'
 import { isModerationError, parseRewrite, REWRITE_SYSTEM, rewriteUserPrompt } from '@/lib/series/rewrite'
 import { deleteObjects } from '@/lib/storage/r2'
 
@@ -116,6 +123,91 @@ export async function describeSeriesImage(
     return { result }
   } catch (e) {
     return { error: `识图失败：${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+const chatSchema = z.object({
+  connectorId: z.uuid('请选择用来对话的文本连接器'),
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        text: z.string().max(CHAT_MAX_TEXT),
+        images: z
+          .array(
+            z
+              .string()
+              .max(CHAT_MAX_IMAGE_CHARS, '图片太大，先换一张小一点的')
+              .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, '图片格式不对'),
+          )
+          .max(CHAT_MAX_IMAGES, `一次最多带 ${CHAT_MAX_IMAGES} 张图`)
+          .optional(),
+      }),
+    )
+    .min(1, '先说点什么')
+    .max(CHAT_MAX_TURNS, '对话太长了，开一组新的吧'),
+  /** 让 AI 知道当前填的设定和分镜 */
+  theme: z.string().max(2000).optional(),
+  shots: z.array(z.string().max(500)).max(MAX_SHOTS).optional(),
+  characterId: z.uuid().optional(),
+})
+
+export type SeriesChatState = { reply?: string; error?: string }
+
+/** 新建套图页的「和 AI 聊」：多轮对话确定本组设定，可以带图片 */
+export async function chatForSeries(input: z.input<typeof chatSchema>): Promise<SeriesChatState> {
+  await requireOwner()
+  const parsed = chatSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  const v = parsed.data
+
+  const connector = await getResolvedConnector(v.connectorId)
+  if (!connector || !connector.enabled || !connector.capabilities.includes('text')) {
+    return { error: '连接器不存在、已停用，或没有开启文本能力' }
+  }
+  const driver = getDriver(connector.driver)
+  if (!driver.generateText) return { error: '该连接器不支持文本生成' }
+
+  // 只有最后一条用户消息带图：更早的图换成文字占位，请求体不会越聊越大
+  const lastImageIndex = v.messages.reduce((last, m, i) => (m.images?.length ? i : last), -1)
+  const hasImages = lastImageIndex >= 0
+  if (hasImages && !connector.capabilities.includes('vision')) {
+    return { error: '这个连接器没有开启识图能力，不能读图。换个开了识图的连接器，或者不带图聊' }
+  }
+  const messages = v.messages.map((m, i) => {
+    const keepImages = i === lastImageIndex ? (m.images ?? []) : []
+    const dropped = (m.images?.length ?? 0) > keepImages.length
+    const text = `${m.text}${dropped ? '\n（这条消息附带过图片，这里不重复发送）' : ''}`.trim()
+    return {
+      role: m.role,
+      content:
+        keepImages.length > 0
+          ? [
+              { type: 'text' as const, text: text || '看图' },
+              ...keepImages.map((url) => ({ type: 'image' as const, dataUrl: url })),
+            ]
+          : text,
+    }
+  })
+
+  const character = v.characterId ? await getCharacterRefs(v.characterId) : null
+
+  try {
+    const reply = await driver.generateText(connector, {
+      messages: [
+        {
+          role: 'system',
+          content: chatSystemPrompt({ characterName: character?.name, theme: v.theme, shots: v.shots }),
+        },
+        ...messages,
+      ],
+      maxTokens: 4000,
+    })
+    const trimmed = reply.trim()
+    if (!trimmed) return { error: '模型没有返回内容，再发一次试试' }
+    return { reply: trimmed }
+  } catch (e) {
+    return { error: `对话失败：${e instanceof Error ? e.message : String(e)}` }
   }
 }
 

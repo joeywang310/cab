@@ -2,7 +2,7 @@ import 'server-only'
 import { DRIVER_META } from '../meta'
 import { TEST_EDIT_IMAGE, TEST_EDIT_INSTRUCTION } from '../test-edit-image'
 import { TEST_IMAGE_DATA_URL, TEST_IMAGE_QUESTION, sawTestImage } from '../test-image'
-import type { ConnectorDriver, EditInput, GeneratedImage, ResolvedConnector } from '../types'
+import type { ChatMessage, ConnectorDriver, EditInput, GeneratedImage, ResolvedConnector } from '../types'
 
 const TIMEOUT_MS = 20_000
 // 出图通常要 10–60 秒，识图 5–30 秒
@@ -77,6 +77,19 @@ async function readJson(res: Response) {
 }
 
 const SAMPLING_PARAMS = ['temperature', 'top_p', 'top_k', 'presence_penalty', 'frequency_penalty']
+
+/** 把内部消息格式转成 OpenAI 的 image_url 协议 */
+function toOpenAIMessages(messages: ChatMessage[]) {
+  return messages.map((m) => ({
+    role: m.role,
+    content:
+      typeof m.content === 'string'
+        ? m.content
+        : m.content.map((p) =>
+            p.type === 'text' ? { type: 'text', text: p.text } : { type: 'image_url', image_url: { url: p.dataUrl } },
+          ),
+  }))
+}
 
 async function chat(
   connector: ResolvedConnector,
@@ -315,7 +328,7 @@ export const openaiCompatibleDriver: ConnectorDriver = {
       connector,
       {
         model,
-        messages: input.messages,
+        messages: toOpenAIMessages(input.messages),
         ...(input.temperature !== undefined && { temperature: input.temperature }),
         max_tokens: input.maxTokens,
       },

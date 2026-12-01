@@ -2,7 +2,7 @@ import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import { DRIVER_META } from '../meta'
 import { TEST_IMAGE_BASE64, TEST_IMAGE_QUESTION, sawTestImage } from '../test-image'
-import type { ConnectorDriver, ResolvedConnector } from '../types'
+import type { ChatMessage, ConnectorDriver, ResolvedConnector } from '../types'
 
 type ImageMediaType = Anthropic.Base64ImageSource['media_type']
 
@@ -61,6 +61,16 @@ function parseDataUrl(dataUrl: string): { mediaType: ImageMediaType; data: strin
   const m = dataUrl.match(/^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/)
   if (!m) throw new Error('图片格式不对')
   return { mediaType: m[1] as ImageMediaType, data: m[2] }
+}
+
+/** 内部消息格式转成 Claude 的 content block；图片用 base64 源 */
+function toAnthropicContent(m: ChatMessage): Anthropic.MessageParam['content'] {
+  if (typeof m.content === 'string') return m.content
+  return m.content.map((p): Anthropic.TextBlockParam | Anthropic.ImageBlockParam => {
+    if (p.type === 'text') return { type: 'text', text: p.text }
+    const { mediaType, data } = parseDataUrl(p.dataUrl)
+    return { type: 'image', source: { type: 'base64', media_type: mediaType, data } }
+  })
 }
 
 async function listModels(connector: ResolvedConnector): Promise<string[]> {
@@ -128,7 +138,10 @@ export const anthropicDriver: ConnectorDriver = {
     const system = input.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n')
     const messages: Anthropic.MessageParam[] = input.messages
       .filter((m) => m.role !== 'system')
-      .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+      .map((m): Anthropic.MessageParam => ({
+        role: m.role as 'user' | 'assistant',
+        content: toAnthropicContent(m),
+      }))
 
     try {
       return textOf(
