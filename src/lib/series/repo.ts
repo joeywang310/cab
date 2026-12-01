@@ -189,18 +189,56 @@ export async function listSeries(limit = 50): Promise<SeriesSummary[]> {
   )
 }
 
-export type ZipSource = {
-  title: string
-  /** 每个分镜取最新一次成功的结果 */
-  entries: { shotIndex: number; r2Key: string; mimeType: string }[]
+export type ZipFile = {
+  /** 包里的路径，例如「01-封面/01-封面.jpg」 */
+  path: string
+  r2Key: string
 }
 
-/** 打包下载用：拿到每个分镜最新一张图在 R2 里的 key，不签名 */
+export type ZipSource = {
+  title: string
+  theme: string
+  shots: Shot[]
+  files: ZipFile[]
+  /** 汇总，用来给下载页面一个大致的提示 */
+  imageCount: number
+  videoCount: number
+}
+
+const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
+
+function pad(n: number) {
+  return String(n).padStart(2, '0')
+}
+
+/** 时间戳当文件名的一部分：20261130-1612，同一分镜的多次结果按时间排开 */
+function stamp(iso: string) {
+  const d = new Date(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  // 按东八区写，和页面上显示的时间一致
+  const t = new Date(d.getTime() + 8 * 3600_000)
+  return `${t.getUTCFullYear()}${p(t.getUTCMonth() + 1)}${p(t.getUTCDate())}-${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}`
+}
+
+/**
+ * 打包下载用：套图里所有文件，包括每个分镜重新生成过的历史结果和视频。
+ *
+ * 目录结构：
+ *   01-封面/01-封面.jpg            这个分镜最新的结果，放在最前
+ *   01-封面/历史/20261130-161205.jpg   之前生成过的
+ *   02/02.jpg
+ *   视频/20261130-170001.mp4
+ *   本组设定和分镜.txt
+ */
 export async function getSeriesZipSource(id: string): Promise<ZipSource | null> {
   const { supabase } = await requireOwner()
   const { data: series, error } = await supabase
     .from('series_shoots')
-    .select('id, title, shots, jobs:generation_jobs(shot_index, created_at, assets(r2_key, mime_type, created_at))')
+    .select(
+      `id, title, theme, shots,
+       jobs:generation_jobs(id, shot_index, created_at, assets(id, r2_key, mime_type, created_at)),
+       videos:video_jobs(id, status, finished_at, created_at, result_video_key, result_cover_key)`,
+    )
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
@@ -208,26 +246,91 @@ export async function getSeriesZipSource(id: string): Promise<ZipSource | null> 
 
   const row = series as unknown as {
     title: string
+    theme: string
     shots: Shot[]
-    jobs: { shot_index: number | null; created_at: string; assets: { r2_key: string; mime_type: string; created_at: string }[] }[]
+    jobs: {
+      id: string
+      shot_index: number | null
+      created_at: string
+      assets: { id: string; r2_key: string; mime_type: string; created_at: string }[]
+    }[]
+    videos: {
+      id: string
+      status: string
+      finished_at: string | null
+      created_at: string
+      result_video_key: string | null
+      result_cover_key: string | null
+    }[]
   }
 
-  // 同一个分镜可能重新生成过多次，取最新那个有图的任务
-  const latest = new Map<number, { createdAt: string; key: string; mimeType: string }>()
+  const files: ZipFile[] = []
+  const used = new Set<string>()
+  // 同一秒生成的两张图会撞名，后面加序号
+  const unique = (path: string) => {
+    if (!used.has(path)) {
+      used.add(path)
+      return path
+    }
+    const dot = path.lastIndexOf('.')
+    for (let i = 2; ; i++) {
+      const next = `${path.slice(0, dot)}-${i}${path.slice(dot)}`
+      if (!used.has(next)) {
+        used.add(next)
+        return next
+      }
+    }
+  }
+
+  // 按分镜分组，每组里最新的在前
+  const byShot = new Map<number, { createdAt: string; key: string; mimeType: string }[]>()
   for (const job of row.jobs) {
-    if (job.shot_index == null || !job.assets.length) continue
-    const prev = latest.get(job.shot_index)
-    if (prev && prev.createdAt >= job.created_at) continue
-    const asset = [...job.assets].sort((a, b) => a.created_at.localeCompare(b.created_at))[0]
-    latest.set(job.shot_index, { createdAt: job.created_at, key: asset.r2_key, mimeType: asset.mime_type })
+    if (job.shot_index == null) continue
+    const list = byShot.get(job.shot_index) ?? []
+    for (const a of job.assets) list.push({ createdAt: a.created_at, key: a.r2_key, mimeType: a.mime_type })
+    byShot.set(job.shot_index, list)
   }
 
-  return {
-    title: row.title,
-    entries: [...latest.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([shotIndex, v]) => ({ shotIndex, r2Key: v.key, mimeType: v.mimeType })),
+  let imageCount = 0
+  for (const index of [...byShot.keys()].sort((a, b) => a - b)) {
+    const list = byShot.get(index)!.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    if (!list.length) continue
+    const label = `${pad(index)}${index === 1 ? '-封面' : ''}`
+    list.forEach((img, i) => {
+      const ext = IMAGE_EXT[img.mimeType] ?? 'png'
+      const path = i === 0 ? `${label}/${label}.${ext}` : `${label}/历史/${stamp(img.createdAt)}.${ext}`
+      files.push({ path: unique(path), r2Key: img.key })
+      imageCount++
+    })
   }
+
+  // 只打包已经完成、真有文件的视频
+  let videoCount = 0
+  const videos = [...(row.videos ?? [])]
+    .filter((v) => v.status === 'done' && v.result_video_key)
+    .sort((a, b) => (a.finished_at ?? a.created_at).localeCompare(b.finished_at ?? b.created_at))
+  for (const v of videos) {
+    const base = `视频/${stamp(v.finished_at ?? v.created_at)}`
+    files.push({ path: unique(`${base}.mp4`), r2Key: v.result_video_key! })
+    if (v.result_cover_key) files.push({ path: unique(`${base}-封面.jpg`), r2Key: v.result_cover_key })
+    videoCount++
+  }
+
+  return { title: row.title, theme: row.theme, shots: row.shots ?? [], files, imageCount, videoCount }
+}
+
+/** 打包里附带的说明文件：本组设定和分镜，方便以后回看 */
+export function seriesReadme(source: Pick<ZipSource, 'title' | 'theme' | 'shots'>) {
+  return [
+    source.title,
+    '',
+    '【本组设定】',
+    source.theme,
+    '',
+    '【分镜】',
+    ...source.shots.map((s) => `${pad(s.index)}. ${s.shot}`),
+    '',
+  ].join('\n')
 }
 
 /** 「以这套为模板新建」用：只取设定和分镜，不签图片地址 */
