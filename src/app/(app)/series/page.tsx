@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
+import { MaskedImage } from '@/components/masked-image'
 import { formatTime } from '@/lib/format'
 import { listSeries } from '@/lib/series/repo'
 
@@ -33,8 +34,7 @@ async function SeriesList() {
         <Link key={s.id} href={`/series/${s.id}`} className="card overflow-hidden hover:border-neutral-400">
           <div className="aspect-[3/4] bg-neutral-100">
             {s.coverUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={s.coverUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <MaskedImage src={s.coverUrl} className="h-full w-full" />
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-neutral-400">
                 {s.runningCount ? '生成中…' : '还没有图'}

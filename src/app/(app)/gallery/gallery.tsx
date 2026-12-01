@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatTime } from '@/lib/format'
 import type { GalleryItem } from '@/lib/generation/types'
 import { usePreview } from '@/components/image-preview'
+import { MaskedImage } from '@/components/masked-image'
 import { CopyButton } from '../templates/copy-button'
 
 /** 瀑布流 + 详情弹窗。弹窗用原生 <dialog>，Esc 关闭和焦点管理由浏览器处理 */
@@ -28,8 +29,7 @@ export function Gallery({ items }: { items: GalleryItem[] }) {
                 className="relative bg-neutral-100"
                 style={{ aspectRatio: cover.width && cover.height ? `${cover.width} / ${cover.height}` : '3 / 4' }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={cover.thumbUrl} loading="lazy" alt="" className="h-full w-full object-cover" />
+                <MaskedImage src={cover.thumbUrl} className="h-full w-full" />
                 {it.assets.length > 1 && (
                   <span className="absolute right-2 bottom-2 rounded bg-black/60 px-1.5 text-xs text-white">
                     {it.assets.length} 张

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { useConfirm } from '@/components/confirm'
+import { MaskedImage } from '@/components/masked-image'
 import { formatTime } from '@/lib/format'
 import { JOB_STATUS_LABELS, type Job } from '@/lib/generation/types'
 import { deleteJobs } from '../actions'
@@ -110,8 +111,7 @@ export function JobGrid({ jobs }: { jobs: Job[] }) {
             <>
               <div className="relative aspect-[3/4] bg-neutral-100">
                 {cover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={cover.thumbUrl} loading="lazy" alt="" className="h-full w-full object-cover" />
+                  <MaskedImage src={cover.thumbUrl} className="h-full w-full" />
                 ) : (
                   <div className="flex h-full items-center justify-center text-xs text-neutral-400">
                     {JOB_STATUS_LABELS[job.status]}

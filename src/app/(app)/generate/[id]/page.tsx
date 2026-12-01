@@ -5,6 +5,7 @@ import { formatTime } from '@/lib/format'
 import { getJob } from '@/lib/generation/repo'
 import { JOB_STATUS_LABELS, type Job } from '@/lib/generation/types'
 import { PreviewTrigger } from '@/components/image-preview'
+import { MaskedImage } from '@/components/masked-image'
 import { CopyButton } from '../../templates/copy-button'
 import { DeleteAssetButton, DeleteJobButton, PollWhileRunning, RetryButton } from './job-actions'
 import { Uploader } from './uploader'
@@ -104,8 +105,7 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
                     index={i}
                     className="block w-full cursor-zoom-in"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={a.thumbUrl} alt="" loading="lazy" className="aspect-[3/4] w-full bg-neutral-100 object-cover" />
+                    <MaskedImage src={a.thumbUrl} className="aspect-[3/4] w-full bg-neutral-100" />
                   </PreviewTrigger>
                   <figcaption className="flex items-center justify-between px-2 py-1.5 text-xs text-neutral-500">
                     <span>

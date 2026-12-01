@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import { MaskedImage } from '@/components/masked-image'
 import { formatTime } from '@/lib/format'
 import { MAX_VIDEO_CLIPS, VIDEO_STATUS_LABEL, type VideoJob, type VideoJobStatus } from '@/lib/video/types'
 import { cancelVideoJob, createVideoJob } from '../video-actions'
@@ -107,8 +108,7 @@ export function VideoPanel({
                   className={`relative overflow-hidden rounded border-2 ${on ? 'border-neutral-900' : 'border-transparent opacity-80 hover:opacity-100'}`}
                   title={`第 ${img.shotIndex} 张`}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={img.thumbUrl} alt={`第 ${img.shotIndex} 张`} className="aspect-[2/3] w-full object-cover" />
+                  <MaskedImage src={img.thumbUrl} alt={`第 ${img.shotIndex} 张`} className="aspect-[2/3] w-full" />
                   <span className="absolute top-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white">{img.shotIndex}</span>
                   {on && (
                     <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white">

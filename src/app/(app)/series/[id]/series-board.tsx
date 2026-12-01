@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { useConfirm } from '@/components/confirm'
+import { MaskedImage } from '@/components/masked-image'
 import { usePreview, type PreviewImage } from '@/components/image-preview'
 import type { Series, ShotCell } from '@/lib/series/repo'
 import { deleteSeries, regenerateShot } from '../actions'
@@ -83,8 +84,7 @@ function Cell({ seriesId, cell, gallery }: { seriesId: string; cell: ShotCell; g
               else preview([{ url: asset.url, downloadUrl: asset.downloadUrl, caption: `${cell.index}. ${cell.shot}` }])
             }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={asset.thumbUrl} alt="" className="h-full w-full object-cover" />
+            <MaskedImage src={asset.thumbUrl} className="h-full w-full" />
           </button>
         ) : (
           <div className="flex h-full items-center justify-center p-4 text-center text-xs text-neutral-400">

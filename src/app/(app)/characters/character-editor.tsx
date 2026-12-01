@@ -8,6 +8,7 @@ import { MAX_REFERENCE_IMAGES, parseTags } from '@/lib/characters/types'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
 import { FileDrop } from '@/components/file-drop'
+import { MaskedImage } from '@/components/masked-image'
 import { usePreview } from '@/components/image-preview'
 import type { Connector } from '@/lib/connectors/types'
 import { MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@/lib/generation/types'
@@ -360,11 +361,10 @@ export function CharacterEditor({
                   className="block w-full cursor-zoom-in"
                   onClick={() => preview(images.map((x) => ({ url: x.url, caption: x.note || undefined })), i)}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <MaskedImage
                     src={img.thumbUrl}
-                    alt=""
-                    className={`aspect-[3/4] w-full rounded-md object-cover ${img.included ? '' : 'opacity-40 grayscale'} ${img.isPrimary ? 'ring-2 ring-blue-600 ring-offset-1' : ''}`}
+                    className={`aspect-[3/4] w-full rounded-md ${img.isPrimary ? 'ring-2 ring-blue-600 ring-offset-1' : ''}`}
+                    imgClassName={img.included ? undefined : 'opacity-40 grayscale'}
                   />
                 </button>
                 {(img.isPrimary || !img.included) && (
@@ -438,8 +438,7 @@ export function CharacterEditor({
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {recentImages.map((img) => (
                   <div key={img.assetId} className="relative shrink-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={img.thumbUrl} alt="" className="h-28 w-21 rounded-md object-cover" />
+                    <MaskedImage src={img.thumbUrl} className="h-28 w-21 rounded-md" />
                     <button
                       type="button"
                       onClick={() => adopt(img.assetId)}

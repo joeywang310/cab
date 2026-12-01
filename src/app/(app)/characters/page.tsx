@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
+import { MaskedImage } from '@/components/masked-image'
 import { listCharacters } from '@/lib/characters/repo'
 
 export default function CharactersPage() {
@@ -41,8 +42,7 @@ async function CharacterList() {
           <Link key={c.id} href={`/characters/${c.id}`} className="card overflow-hidden hover:border-neutral-400">
             <div className="aspect-[3/4] bg-neutral-100">
               {cover ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={cover.thumbUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                <MaskedImage src={cover.thumbUrl} className="h-full w-full" />
               ) : (
                 <div className="flex h-full items-center justify-center text-xs text-neutral-400">还没有参考照</div>
               )}

@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { signOut } from '@/app/login/actions'
 import { ConfirmProvider } from '@/components/confirm'
 import { ImagePreviewProvider } from '@/components/image-preview'
+import { MaskToggle } from '@/components/masked-image'
 import { Toaster } from '@/components/ui/sonner'
 
 const NAV = [
@@ -30,6 +31,7 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             </Link>
           ))}
         </nav>
+        <MaskToggle />
         <Link
           href="/account"
           className="mt-2 rounded-md px-3 py-2 text-sm text-neutral-500 hover:bg-neutral-100"
