@@ -63,7 +63,7 @@ export function JobGrid({ jobs }: { jobs: Job[] }) {
 
   return (
     <>
-      <div className="mb-4 flex items-center gap-3 text-sm">
+      <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
         {selecting ? (
           <>
             <span className="text-neutral-600">已选 {selected.size} 条</span>
@@ -103,7 +103,7 @@ export function JobGrid({ jobs }: { jobs: Job[] }) {
         {error && <span className="text-red-600">{error}</span>}
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
         {visible.map((job) => {
           const cover = job.assets[0]
           const isSelected = selected.has(job.id)
@@ -163,7 +163,7 @@ export function JobGrid({ jobs }: { jobs: Job[] }) {
                   title="删除"
                   disabled={pending}
                   onClick={() => remove([job.id])}
-                  className="absolute top-2 right-2 hidden rounded bg-white/90 px-2 py-0.5 text-xs text-red-600 shadow-sm group-hover:block hover:bg-white"
+                  className="absolute top-2 right-2 rounded bg-white/90 px-2 py-0.5 text-xs text-red-600 shadow-sm hover:bg-white md:hidden md:group-hover:block"
                 >
                   删除
                 </button>

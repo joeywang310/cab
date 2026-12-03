@@ -42,8 +42,8 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
 
   return (
     <>
-      <div className="mb-4 flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="mb-4 flex flex-wrap items-start gap-2 sm:gap-3">
+        <div className="w-full min-w-0 sm:w-auto sm:flex-1">
           <Link href="/series" className="text-sm text-neutral-500 hover:underline">
             ← 套图
           </Link>

@@ -148,7 +148,7 @@ function Viewer({
           draggable={false}
           onLoad={() => setLoaded(true)}
           onDoubleClick={() => setZoomClamped(zoom === 1 ? 2 : 1)}
-          className={`max-h-[calc(100dvh-7rem)] max-w-[calc(100dvw-8rem)] object-contain select-none ${
+          className={`max-h-[calc(100dvh-8rem)] max-w-[calc(100dvw-1rem)] md:max-h-[calc(100dvh-7rem)] md:max-w-[calc(100dvw-8rem)] object-contain select-none ${
             zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
           } ${loaded ? 'opacity-100' : 'opacity-0'}`}
           style={{
@@ -161,7 +161,7 @@ function Viewer({
       {multi && index > 0 && <NavButton side="left" onClick={() => go(index - 1)} />}
       {multi && index < images.length - 1 && <NavButton side="right" onClick={() => go(index + 1)} />}
 
-      <div className="absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-black/70 to-transparent px-5 py-3 text-sm">
+      <div className="absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-black/70 to-transparent px-3 py-2 text-sm md:px-5 md:py-3">
         {multi && <span className="text-white/70">{index + 1} / {images.length}</span>}
         {image.caption && <span className="min-w-0 flex-1 truncate text-white/90">{image.caption}</span>}
         <div className="ml-auto flex items-center gap-1">
@@ -236,8 +236,8 @@ function NavButton({ side, onClick }: { side: 'left' | 'right'; onClick: () => v
       type="button"
       aria-label={side === 'left' ? '上一张（←）' : '下一张（→）'}
       onClick={onClick}
-      className={`absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-2xl hover:bg-white/20 ${
-        side === 'left' ? 'left-5' : 'right-5'
+      className={`absolute top-1/2 flex h-10 w-10 -translate-y-1/2 md:h-12 md:w-12 items-center justify-center rounded-full bg-white/10 text-2xl hover:bg-white/20 ${
+        side === 'left' ? 'left-2 md:left-5' : 'right-2 md:right-5'
       }`}
     >
       {side === 'left' ? '‹' : '›'}

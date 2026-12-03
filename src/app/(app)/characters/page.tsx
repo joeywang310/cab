@@ -6,7 +6,7 @@ import { listCharacters } from '@/lib/characters/repo'
 export default function CharactersPage() {
   return (
     <div className="max-w-6xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <div>
           <h1 className="text-xl font-semibold">人物</h1>
           <p className="mt-1 text-sm text-neutral-500">
@@ -35,7 +35,7 @@ async function CharacterList() {
   }
 
   return (
-    <div className="grid grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
       {characters.map((c) => {
         const cover = c.images[0]
         return (

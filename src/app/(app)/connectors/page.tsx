@@ -11,7 +11,7 @@ import { TestButton } from './test-button'
 export default function ConnectorsPage() {
   return (
     <div className="max-w-5xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <div>
           <h1 className="text-xl font-semibold">AI 连接器</h1>
           <p className="mt-1 text-sm text-neutral-500">管理生成图片、视频和文案所用的 AI 厂商</p>
@@ -65,9 +65,9 @@ async function ConnectorList() {
     </div>
     <div className="card divide-y divide-neutral-200">
       {connectors.map((c) => (
-        <div key={c.id} className="flex items-start gap-6 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+        <div key={c.id} className="flex flex-wrap items-start gap-x-6 gap-y-3 p-4">
+          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+            <div className="flex flex-wrap items-center gap-2">
               <Link href={`/connectors/${c.id}`} className="font-medium hover:underline">
                 {c.name}
               </Link>

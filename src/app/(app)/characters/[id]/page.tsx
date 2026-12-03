@@ -24,7 +24,7 @@ async function Content({ params }: { params: PageProps<'/characters/[id]'>['para
 
   return (
     <>
-      <div className="mb-6 flex items-start justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <div>
           <h1 className="text-xl font-semibold">{character.name}</h1>
           <p className="mt-1 text-sm text-neutral-500">参考照越多、外貌描述越具体，生成出来的长相越稳</p>

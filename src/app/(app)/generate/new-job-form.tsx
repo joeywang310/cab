@@ -60,13 +60,13 @@ export function NewJobForm({
     : {}
 
   return (
-    <form action={formAction} className="grid grid-cols-[minmax(0,1fr)_340px] gap-6">
+    <form action={formAction} className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
       <input type="hidden" name="prompt" value={prompt} />
       <input type="hidden" name="variables" value={JSON.stringify(usedValues)} />
       {template && <input type="hidden" name="templateId" value={template.id} />}
       {template && <input type="hidden" name="templateVersion" value={template.currentVersion} />}
 
-      <div className="card flex flex-col gap-5 p-6">
+      <div className="card flex flex-col gap-5 p-4 sm:p-6">
         <div>
           <label className="label" htmlFor="characterId">人物</label>
           <select
@@ -118,7 +118,7 @@ export function NewJobForm({
             <div className="flex flex-col gap-3">
               <span className="label mb-0">变量</span>
               {template.variables.map((v) => (
-                <label key={v.name} className="grid grid-cols-[96px_1fr] items-center gap-3 text-sm">
+                <label key={v.name} className="grid grid-cols-[72px_1fr] sm:grid-cols-[96px_1fr] items-center gap-3 text-sm">
                   <span className="truncate text-neutral-600">{v.name}</span>
                   {v.options.length ? (
                     <select
@@ -194,7 +194,7 @@ export function NewJobForm({
         </div>
 
         {connector && !isManual && (
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="label" htmlFor="model">模型</label>
               <input

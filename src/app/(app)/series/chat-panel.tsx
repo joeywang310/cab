@@ -132,8 +132,8 @@ export function SeriesChat({
 
   return (
     <div className="card p-5">
-      <div className="flex items-center gap-2">
-        <button type="button" className="text-sm font-medium hover:underline" onClick={() => setOpen((v) => !v)}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <button type="button" className="shrink-0 text-sm font-medium hover:underline" onClick={() => setOpen((v) => !v)}>
           {open ? '收起对话' : '和 AI 聊聊这组要怎么拍'}
         </button>
         <span className="text-xs text-neutral-500">

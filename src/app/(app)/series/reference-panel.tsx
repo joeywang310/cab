@@ -79,13 +79,13 @@ export function ReferencePanel({
 
   return (
     <div className="card p-5">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-sm font-medium">从参考照开始（可选）</h2>
+      <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+        <h2 className="shrink-0 text-sm font-medium">从参考照开始（可选）</h2>
         <span className="text-xs text-neutral-500">上传一张喜欢的照片，AI 拆出服装、场景、光线和风格，再按它规划整组分镜</span>
       </div>
 
       <div className="flex gap-4">
-        <div className="relative w-36 shrink-0">
+        <div className="relative w-28 shrink-0 sm:w-36">
           {image ? (
             <button
               type="button"

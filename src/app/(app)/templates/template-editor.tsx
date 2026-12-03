@@ -123,12 +123,12 @@ export function TemplateEditor({
         上传参考图，AI 自动填写名称、标签、说明和提示词
       </button>
     )}
-    <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-6">
-      <form action={formAction} className="card flex flex-col gap-5 p-6">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+      <form action={formAction} className="card flex flex-col gap-5 p-4 sm:p-6">
         {template && <input type="hidden" name="id" value={template.id} />}
         <input type="hidden" name="variables" value={JSON.stringify(variables)} />
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="name">名称</label>
             <input

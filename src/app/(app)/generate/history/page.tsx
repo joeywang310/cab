@@ -6,7 +6,7 @@ import { JobGrid } from './job-grid'
 export default function HistoryPage() {
   return (
     <div className="max-w-6xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <h1 className="text-xl font-semibold">生成记录</h1>
         <Link href="/generate" className="btn-primary">
           新建生成

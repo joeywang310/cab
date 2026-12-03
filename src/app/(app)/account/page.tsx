@@ -26,7 +26,7 @@ async function Content() {
           这个账号还在用初始密码。初始密码写在公开的代码里，任何人都能登录，先改一个新密码才能继续使用
         </div>
       )}
-      <div className="card p-6 text-sm">
+      <div className="card p-4 sm:p-6 text-sm">
         <dl className="grid grid-cols-[80px_1fr] gap-y-2">
           <dt className="text-neutral-500">账号</dt>
           <dd className="font-mono">{username}</dd>
@@ -38,7 +38,7 @@ async function Content() {
           )}
         </dl>
       </div>
-      <div className="card p-6">
+      <div className="card p-4 sm:p-6">
         <h2 className="mb-4 text-sm font-medium">修改密码</h2>
         <PasswordForm />
       </div>

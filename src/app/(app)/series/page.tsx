@@ -7,7 +7,7 @@ import { listSeries } from '@/lib/series/repo'
 export default function SeriesListPage() {
   return (
     <div className="max-w-6xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <div>
           <h1 className="text-xl font-semibold">套图</h1>
           <p className="mt-1 text-sm text-neutral-500">同一个人物、同一套设定，AI 规划分镜，一次生成一组</p>
@@ -29,7 +29,7 @@ async function SeriesList() {
     return <div className="card p-10 text-center text-sm text-neutral-500">还没有套图</div>
   }
   return (
-    <div className="grid grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
       {list.map((s) => (
         <Link key={s.id} href={`/series/${s.id}`} className="card overflow-hidden hover:border-neutral-400">
           <div className="aspect-[3/4] bg-neutral-100">

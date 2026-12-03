@@ -226,7 +226,7 @@ export function SeriesEditor({
           {missing > 0 && `，${missing} 张还缺图`}
         </span>
 
-        <div className="ml-auto flex gap-2">
+        <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
           <button
             type="button"
             className="btn py-1 text-xs"
@@ -262,7 +262,7 @@ export function SeriesEditor({
               ))}
             </select>
             <input
-              className="w-48 rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
+              className="w-full rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs sm:w-48"
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder={connector?.models.image ?? '模型名，例如 Qwen-Image-Edit'}
@@ -354,7 +354,7 @@ export function SeriesEditor({
             ))}
           </ol>
 
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             {shots.length < MAX_SHOTS && (
               <button type="button" className="text-xs text-neutral-600 hover:underline" onClick={add}>
                 ＋ 加一个分镜
@@ -363,7 +363,7 @@ export function SeriesEditor({
             <span className="text-xs text-neutral-400">
               {shots.length} / {MAX_SHOTS}
             </span>
-            <div className="ml-auto flex gap-2">
+            <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
               <button type="button" className="btn py-1 text-xs" disabled={pending || !dirty} onClick={() => save()}>
                 {pending ? '保存中…' : '只保存'}
               </button>

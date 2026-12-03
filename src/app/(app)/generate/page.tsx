@@ -13,7 +13,7 @@ export const maxDuration = 300
 export default function GeneratePage(props: PageProps<'/generate'>) {
   return (
     <div className="max-w-6xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <div>
           <h1 className="text-xl font-semibold">生成图片</h1>
           <p className="mt-1 text-sm text-neutral-500">选模版、填变量，API 连接器直接出图，手动连接器上传你生成好的图</p>

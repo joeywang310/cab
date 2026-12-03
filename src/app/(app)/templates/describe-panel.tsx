@@ -102,7 +102,7 @@ export function DescribePanel({
         </button>
       </div>
 
-      <div className="grid grid-cols-[200px_minmax(0,1fr)] gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
         <FileDrop
           accept={ACCEPT}
           onFiles={([f]) => void pick(f)}

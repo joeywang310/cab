@@ -129,7 +129,7 @@ export function NewSeriesForm({
   }
 
   return (
-    <form action={formAction} className="grid grid-cols-[minmax(0,1fr)_360px] gap-6">
+    <form action={formAction} className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
       <input type="hidden" name="shots" value={JSON.stringify(filledShots)} />
 
       <div className="flex flex-col gap-6">
@@ -152,8 +152,8 @@ export function NewSeriesForm({
           onApplyShots={(list) => setShots(list.map((shot, i) => ({ index: i + 1, shot })))}
         />
 
-        <div className="card flex flex-col gap-5 p-6">
-          <div className="grid grid-cols-2 gap-4">
+        <div className="card flex flex-col gap-5 p-4 sm:p-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="title">套图名称</label>
               <input
@@ -251,7 +251,7 @@ export function NewSeriesForm({
         </div>
 
         {shots.length > 0 && (
-          <div className="card p-6">
+          <div className="card p-4 sm:p-6">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-medium">分镜（{filledShots.length} 张）</h2>
               <span className="text-xs text-neutral-500">可以直接改，第 1 张是封面</span>

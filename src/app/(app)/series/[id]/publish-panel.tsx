@@ -53,7 +53,7 @@ export function PublishPanel({ seriesId, publish }: { seriesId: string; publish:
           </span>
         )}
       </summary>
-      <div className="mt-3 grid grid-cols-6 gap-3">
+      <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="col-span-2">
           <label className="label" htmlFor="publishedOn">发布日期</label>
           <input id="publishedOn" type="date" className="input" value={publishedOn} onChange={(e) => setPublishedOn(e.target.value)} />

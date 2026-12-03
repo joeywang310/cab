@@ -43,13 +43,13 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
     <>
       <PollWhileRunning running={job.status === 'running'} />
 
-      <div className="mb-6 flex items-center gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-2 sm:mb-6 sm:gap-3">
         <Link href="/generate/history" className="text-sm text-neutral-500 hover:underline">
           ← 生成记录
         </Link>
         <h1 className="text-xl font-semibold">生成任务</h1>
         <span className={`rounded px-2 py-0.5 text-xs ${STATUS_STYLES[job.status]}`}>{JOB_STATUS_LABELS[job.status]}</span>
-        <div className="ml-auto flex gap-2">
+        <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
           {job.templateId && (
             <Link href={`/generate?template=${job.templateId}`} className="btn">
               用同一模版再生成
@@ -59,7 +59,7 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
         </div>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
         <div className="flex flex-col gap-4">
           {job.status === 'running' && (
             <div className="card p-8 text-center text-sm text-neutral-500">
@@ -96,7 +96,7 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
           )}
 
           {job.assets.length > 0 && (
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {job.assets.map((a, i) => (
                 <figure key={a.id} className="group card relative overflow-hidden">
                   {/* 预签名地址一小时过期，不走 next/image 的优化缓存 */}
@@ -113,7 +113,7 @@ async function JobDetail({ params }: { params: PageProps<'/generate/[id]'>['para
                     </span>
                     <a href={a.downloadUrl} className="hover:underline">下载</a>
                   </figcaption>
-                  <div className="absolute top-2 right-2 hidden gap-1 group-hover:flex">
+                  <div className="absolute top-2 right-2 flex gap-1 md:hidden md:group-hover:flex">
                     <PreviewTrigger
                       images={job.assets.map((x) => ({ url: x.url, downloadUrl: x.downloadUrl }))}
                       index={i}

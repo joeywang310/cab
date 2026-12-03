@@ -32,7 +32,7 @@ export function SeriesBoard({ series }: { series: Series }) {
         {done} / {series.cells.length} 张已出图
         {running && '，生成中，页面会自动刷新…'}
       </p>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         {series.cells.map((cell) => (
           <Cell key={cell.index} seriesId={series.id} cell={cell} gallery={gallery} />
         ))}

@@ -6,7 +6,7 @@ import { Gallery } from './gallery'
 export default function GalleryPage(props: PageProps<'/gallery'>) {
   return (
     <div className="max-w-7xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
         <div>
           <h1 className="text-xl font-semibold">图库</h1>
           <p className="mt-1 text-sm text-neutral-500">所有生成过的图片，点开查看提示词</p>

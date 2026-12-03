@@ -139,7 +139,7 @@ export function ConnectorForm({ connector }: { connector?: Connector }) {
   }
 
   return (
-    <form action={formAction} className="card flex flex-col gap-5 p-6">
+    <form action={formAction} className="card flex flex-col gap-5 p-4 sm:p-6">
       {connector && <input type="hidden" name="id" value={connector.id} />}
 
       <div>
@@ -150,7 +150,7 @@ export function ConnectorForm({ connector }: { connector?: Connector }) {
 
       <div>
         <span className="label">驱动</span>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {DRIVERS.map((id) => (
             <label
               key={id}

@@ -247,7 +247,7 @@ export function CharacterEditor({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="card flex flex-col gap-5 p-6">
+      <div className="card flex flex-col gap-5 p-4 sm:p-6">
         <div>
           <label className="label" htmlFor="name">名称</label>
           <input
@@ -336,7 +336,7 @@ export function CharacterEditor({
       </div>
 
       {character && (
-        <div className="card p-6">
+        <div className="card p-4 sm:p-6">
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h2 className="text-sm font-medium">参考照</h2>
@@ -353,7 +353,7 @@ export function CharacterEditor({
             <span className="text-xs text-neutral-400">{images.length} / {MAX_REFERENCE_IMAGES}</span>
           </div>
 
-          <div className="grid grid-cols-6 gap-3">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-6">
             {images.map((img, i) => (
               <div key={img.id} className="group relative">
                 <button
@@ -400,7 +400,7 @@ export function CharacterEditor({
                 <button
                   type="button"
                   onClick={() => removeImage(img.id)}
-                  className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                  className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white md:opacity-0 md:group-hover:opacity-100"
                   title="删除"
                 >
                   ×
@@ -410,7 +410,7 @@ export function CharacterEditor({
                     type="button"
                     onClick={() => describeFrom(img)}
                     disabled={describing !== ''}
-                    className="absolute inset-x-1 bottom-7 rounded bg-black/60 py-0.5 text-xs text-white opacity-0 group-hover:opacity-100"
+                    className="absolute inset-x-1 bottom-7 rounded bg-black/60 py-0.5 text-xs text-white md:opacity-0 md:group-hover:opacity-100"
                   >
                     {describing === img.id ? '读取中…' : '反推外貌'}
                   </button>
@@ -488,14 +488,14 @@ function PendingImages({
   }
 
   return (
-    <div className="card p-6">
+    <div className="card p-4 sm:p-6">
       <div className="mb-3">
         <h2 className="text-sm font-medium">参考照（可选）</h2>
         <p className="mt-0.5 text-xs text-neutral-500">
           最多 {MAX_REFERENCE_IMAGES} 张，点「创建人物」时一起上传。没有的话也可以先创建，之后用生成的图当定妆照
         </p>
       </div>
-      <div className="grid grid-cols-6 gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-6">
         {previews.map((p, i) => (
           <div key={p.url} className="group relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -503,7 +503,7 @@ function PendingImages({
             <button
               type="button"
               onClick={() => onRemove(i)}
-              className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white opacity-0 group-hover:opacity-100"
+              className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white md:opacity-0 md:group-hover:opacity-100"
               title="移除"
             >
               ×

@@ -109,9 +109,9 @@ function DetailDialog({
       }}
       // 点遮罩关闭：点击落在 dialog 本身（而不是内部内容）时就是点了遮罩
       onClick={(e) => e.target === e.currentTarget && dialogRef.current?.close()}
-      className="m-auto h-[min(88vh,860px)] w-[min(92vw,1200px)] max-w-none overflow-hidden rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-black/60"
+      className="m-0 h-dvh max-h-none w-dvw max-w-none overflow-hidden bg-white p-0 backdrop:bg-black/60 md:m-auto md:h-[min(88vh,860px)] md:w-[min(92vw,1200px)] md:rounded-2xl md:shadow-2xl"
     >
-      <div className="grid h-full grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)]">
+      <div className="grid h-full grid-rows-[minmax(0,55%)_minmax(0,1fr)] md:grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)] md:grid-rows-1">
         <div className="relative flex min-h-0 items-center justify-center bg-neutral-900">
           <button
             type="button"
@@ -144,7 +144,7 @@ function DetailDialog({
         </div>
 
         <div className="flex min-h-0 flex-col">
-          <div className="flex items-start gap-3 px-6 pt-6">
+          <div className="flex items-start gap-3 px-4 pt-4 md:px-6 md:pt-6">
             <div className="min-w-0 flex-1">
               <h2 className="text-lg font-semibold">{item.title}</h2>
               <p className="mt-1 text-xs text-neutral-500">
@@ -169,17 +169,17 @@ function DetailDialog({
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-6 md:py-4">
             <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-sm leading-relaxed whitespace-pre-wrap text-neutral-800">
               {item.prompt}
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-neutral-200 px-6 py-4">
+          <div className="flex flex-col gap-3 border-t border-neutral-200 px-4 py-3 md:px-6 md:py-4">
             <Link href={generateHref} className="btn-primary py-2.5">
               用此提示词生图
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <CopyButton text={item.prompt} label="复制提示词" />
               <a href={asset.downloadUrl} className="btn">下载</a>
               <Link href={`/generate/${item.jobId}`} className="btn">生成记录</Link>
