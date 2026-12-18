@@ -6,7 +6,7 @@ import { connectorsFor, listConnectors } from '@/lib/connectors/repo'
 import { getSeries } from '@/lib/series/repo'
 import { listVideoJobs } from '@/lib/video/repo'
 import { defaultVideoPrompt } from '@/lib/video/types'
-import { SeriesBoard, DeleteSeriesButton } from './series-board'
+import { SeriesWorkspace, DeleteSeriesButton } from './series-board'
 import { PublishPanel } from './publish-panel'
 import { SeriesCaptionPanel } from './series-caption'
 import { SeriesEditor } from './series-editor'
@@ -31,10 +31,14 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
   const [series, connectors] = await Promise.all([getSeries(id), listConnectors()])
   if (!series) notFound()
   const videoJobs = await listVideoJobs(series.id, series.title)
-  // 每个分镜取最新一次成功的第一张图，当视频的起始画面
+  // 视频优先使用保存过的版本，未选片的分镜仍可使用最新图。
   const videoImages: VideoSourceImage[] = series.cells.flatMap((cell) => {
-    const asset = cell.jobs.find((j) => j.status === 'succeeded' && j.assets.some((a) => a.type === 'image'))
-      ?.assets.find((a) => a.type === 'image')
+    const chosen = cell.jobs.flatMap((j) => j.assets).find((a) => series.params.finalIds?.includes(a.id))
+    const asset =
+      chosen ??
+      cell.jobs
+        .find((j) => j.status === 'succeeded' && j.assets.some((a) => a.type === 'image'))
+        ?.assets.find((a) => a.type === 'image')
     return asset ? [{ assetId: asset.id, shotIndex: cell.index, thumbUrl: asset.thumbUrl }] : []
   })
   const textConnectors = connectorsFor(connectors, 'text')
@@ -54,36 +58,48 @@ async function Content({ params }: { params: PageProps<'/series/[id]'>['params']
               .join(' · ')}
           </p>
         </div>
-        <Link href={`/series/new?from=${series.id}`} className="btn" title="设定、人物、出图设置和分镜都带过去，只改场景和服装">
+        <Link
+          href={`/series/new?from=${series.id}`}
+          className="btn"
+          title="设定、人物、出图设置和分镜都带过去，只改场景和服装"
+        >
           以这套为模板新建
         </Link>
         <a href={`/api/series/${series.id}/zip`} className="btn" download>
-          打包下载
+          下载完整包
         </a>
         {series.characterId && (
           <Link href={`/characters/${series.characterId}`} className="btn">
-            人物页（挑定妆照）
+            人物页
           </Link>
         )}
         <DeleteSeriesButton id={series.id} title={series.title} />
       </div>
 
-      <details className="card mb-6 p-4 text-sm">
-        <summary className="cursor-pointer font-medium">本组设定</summary>
-        <p className="mt-2 leading-relaxed whitespace-pre-wrap text-neutral-700">{series.theme}</p>
-      </details>
+      <SeriesWorkspace
+        key={series.id}
+        series={series}
+        editor={
+          <>
+            <details className="card mb-6 p-4 text-sm">
+              <summary className="cursor-pointer font-medium">本组设定</summary>
+              <p className="mt-2 leading-relaxed whitespace-pre-wrap text-neutral-700">{series.theme}</p>
+            </details>
 
-      <SeriesCaptionPanel seriesId={series.id} caption={series.caption} textConnectors={textConnectors} />
-      <PublishPanel seriesId={series.id} publish={series.publish} />
-      <VideoPanel
-        seriesId={series.id}
-        images={videoImages}
-        defaultPrompt={defaultVideoPrompt(series.theme)}
-        jobs={videoJobs}
+            <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
+          </>
+        }
+        caption={<SeriesCaptionPanel seriesId={series.id} caption={series.caption} textConnectors={textConnectors} />}
+        publish={<PublishPanel seriesId={series.id} publish={series.publish} />}
+        video={
+          <VideoPanel
+            seriesId={series.id}
+            images={videoImages}
+            defaultPrompt={defaultVideoPrompt(series.theme)}
+            jobs={videoJobs}
+          />
+        }
       />
-
-      <SeriesEditor series={series} textConnectors={textConnectors} imageConnectors={imageConnectors} />
-      <SeriesBoard series={series} />
     </>
   )
 }

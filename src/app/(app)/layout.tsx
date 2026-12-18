@@ -15,8 +15,7 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
         <Suspense fallback={<MobileNavFallback />}>
           <MobileNav />
         </Suspense>
-        {/* 手机上留小一点的边距，桌面恢复原来的 p-8 */}
-        <main className="min-w-0 flex-1 px-3 py-4 sm:p-6 md:p-8">
+        <main className="studio-main min-w-0 flex-1 px-4 py-5 sm:p-6 lg:p-9 xl:p-11">
           <ConfirmProvider>
             <ImagePreviewProvider>{children}</ImagePreviewProvider>
           </ConfirmProvider>

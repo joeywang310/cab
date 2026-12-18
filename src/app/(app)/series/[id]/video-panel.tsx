@@ -83,7 +83,7 @@ export function VideoPanel({
   }
 
   return (
-    <details className="card mb-6 p-4 text-sm" open={jobs.length > 0}>
+    <details className="card mb-6 p-4 text-sm" open>
       <summary className="cursor-pointer font-medium">
         生成视频
         {active && <span className="ml-2 font-normal text-blue-700">有任务在排队 / 处理中</span>}
@@ -102,6 +102,8 @@ export function VideoPanel({
               const on = order >= 0
               return (
                 <button
+                  aria-pressed={on}
+                  aria-label={`${on ? '取消选择' : '选择'}分镜 ${img.shotIndex}`}
                   key={img.assetId}
                   type="button"
                   onClick={() => toggle(img.assetId)}
@@ -110,6 +112,7 @@ export function VideoPanel({
                 >
                   <MaskedImage src={img.thumbUrl} alt={`第 ${img.shotIndex} 张`} className="aspect-[2/3] w-full" />
                   <span className="absolute top-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white">{img.shotIndex}</span>
+                  <span className="block py-1 text-xs">{on ? '已选 · 取消' : '选择此图'}</span>
                   {on && (
                     <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white">
                       {order + 1}

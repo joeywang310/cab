@@ -17,7 +17,7 @@ export function planSystemPrompt(count: number) {
   // 景别配比按张数缩放，保证近、中、远都有
   const close = Math.max(1, Math.round(count / 3))
   const full = Math.max(1, Math.round(count / 4))
-  const medium = Math.max(1, count - close - full)
+  const medium = count - close - full
 
   return `你是小红书人像套图的摄影指导。用户给你一组照片的「本组设定」（服装、场景、光线、风格），你来规划 ${count} 个分镜，让这组照片发出去像一次完整的拍摄。
 

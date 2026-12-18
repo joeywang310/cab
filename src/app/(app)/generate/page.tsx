@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { PageHead } from '@/components/page-head'
 import { Suspense } from 'react'
 import { isR2Configured } from '@/lib/env'
 import { listCharacters } from '@/lib/characters/repo'
@@ -13,15 +13,7 @@ export const maxDuration = 300
 export default function GeneratePage(props: PageProps<'/generate'>) {
   return (
     <div className="max-w-6xl">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
-        <div>
-          <h1 className="text-xl font-semibold">生成图片</h1>
-          <p className="mt-1 text-sm text-neutral-500">选模版、填变量，API 连接器直接出图，手动连接器上传你生成好的图</p>
-        </div>
-        <Link href="/generate/history" className="btn">
-          生成记录
-        </Link>
-      </div>
+      <PageHead title="生成图片" description="选择人物，使用模版或直接描述你想要的画面。" href="/generate/history" action="生成记录" />
       <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
         <Form searchParams={props.searchParams} />
       </Suspense>

@@ -1,3 +1,4 @@
+import { PageHead, LoadingCards } from '@/components/page-head'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { MaskedImage } from '@/components/masked-image'
@@ -6,18 +7,8 @@ import { listCharacters } from '@/lib/characters/repo'
 export default function CharactersPage() {
   return (
     <div className="max-w-6xl">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
-        <div>
-          <h1 className="text-xl font-semibold">人物</h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            一组参考照加一段固定外貌描述，生成时带上它，同一张脸拍不同的照片
-          </p>
-        </div>
-        <Link href="/characters/new" className="btn-primary">
-          新建人物
-        </Link>
-      </div>
-      <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
+      <PageHead title="人物" description="管理人物参考照和外貌设定，让不同作品保持一致。" href="/characters/new" action="新建人物" />
+      <Suspense fallback={<LoadingCards />}>
         <CharacterList />
       </Suspense>
     </div>

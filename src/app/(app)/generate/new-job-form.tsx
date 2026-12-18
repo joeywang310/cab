@@ -1,5 +1,7 @@
 'use client'
 
+import { Sparkles, TextQuote } from 'lucide-react'
+
 import { useActionState, useState } from 'react'
 import type { Character } from '@/lib/characters/types'
 import type { Connector } from '@/lib/connectors/types'
@@ -242,20 +244,20 @@ export function NewJobForm({
 
         <div className="border-t border-neutral-200 pt-5">
           <button
-            className="btn-primary"
+            className="btn-primary w-full"
             disabled={pending || !connector || !prompt.trim() || missing.length > 0 || !r2Ready}
           >
-            {pending ? '创建中…' : isManual ? '创建任务' : '开始生成'}
+            <Sparkles size={16} />{pending ? '创建中…' : isManual ? '创建任务' : '开始生成'}
           </button>
         </div>
       </div>
 
-      <aside className="card h-fit p-4">
+      <aside className="card h-fit p-5 lg:sticky lg:top-6">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-medium">最终提示词</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold"><TextQuote size={18} className="text-primary" />最终提示词</h2>
           <CopyButton text={prompt} label="复制" />
         </div>
-        <p className="whitespace-pre-wrap rounded-md bg-neutral-50 p-3 text-sm leading-relaxed">
+        <p className="min-h-32 rounded-md bg-neutral-50 p-4 whitespace-pre-wrap break-words text-sm leading-relaxed">
           {prompt || <span className="text-neutral-400">选择模版或输入提示词</span>}
         </p>
         {missing.length > 0 && <p className="mt-2 text-xs text-amber-700">还需填写：{missing.join('、')}</p>}

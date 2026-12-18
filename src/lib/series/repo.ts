@@ -1,4 +1,5 @@
 import 'server-only'
+import { resolveFinals } from './finals'
 import { requireOwner } from '@/lib/auth'
 import { expireStaleJobs, toAsset, type AssetRow } from '@/lib/generation/repo'
 import type { Asset, Job } from '@/lib/generation/types'
@@ -26,7 +27,7 @@ export type Series = {
   characterName: string | null
   connectorId: string | null
   connectorName: string | null
-  params: Job['params']
+  params: Job['params'] & { finalIds?: string[] }
   createdAt: string
   caption: SeriesCaption | null
   publish: PublishRecord
@@ -112,7 +113,7 @@ export async function getSeries(id: string): Promise<Series | null> {
     character_id: string | null
     connector_id: string | null
     shots: Shot[]
-    params: Job['params']
+    params: Job['params'] & { finalIds?: string[] }
     created_at: string
     caption: SeriesCaption | null
     character: { name: string } | null
@@ -152,8 +153,8 @@ export async function listSeries(limit = 50): Promise<SeriesSummary[]> {
   const { supabase } = await requireOwner()
   const { data, error } = await supabase
     .from('series_shoots')
-    .select(`id, title, shots, created_at, ${PUBLISH_COLUMNS}, character:characters(name),
-      jobs:generation_jobs(status, shot_index, assets(r2_key, thumb_key, created_at))`)
+    .select(`id, title, params, shots, created_at, ${PUBLISH_COLUMNS}, character:characters(name),
+      jobs:generation_jobs(status, shot_index, assets(id, r2_key, thumb_key, created_at))`)
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) throw error
@@ -162,16 +163,16 @@ export async function listSeries(limit = 50): Promise<SeriesSummary[]> {
     id: string
     title: string
     shots: Shot[]
+    params: Series['params']
     created_at: string
     character: { name: string } | null
-    jobs: { status: Job['status']; shot_index: number | null; assets: { r2_key: string; thumb_key: string | null; created_at: string }[] }[]
+    jobs: { status: Job['status']; shot_index: number | null; assets: { id: string; r2_key: string; thumb_key: string | null; created_at: string }[] }[]
   })[]
 
   return Promise.all(
     rows.map(async (r) => {
       const done = new Set(r.jobs.filter((j) => j.assets.length && j.shot_index != null).map((j) => j.shot_index))
-      // 封面取第 1 个分镜最早的一张图，没有就取任意一张
-      const first =
+      const first = resolveFinals(r.jobs, r.shots, r.params.finalIds ?? [])[0] ??
         r.jobs.find((j) => j.shot_index === 1 && j.assets.length)?.assets[0] ??
         r.jobs.find((j) => j.assets.length)?.assets[0]
       return {
@@ -230,7 +231,7 @@ function stamp(iso: string) {
  *   视频/20261130-170001.mp4
  *   本组设定和分镜.txt
  */
-export async function getSeriesZipSource(id: string): Promise<ZipSource | null> {
+export async function getSeriesZipSource(id: string, ids?: string[]): Promise<ZipSource | null> {
   const { supabase } = await requireOwner()
   const { data: series, error } = await supabase
     .from('series_shoots')
@@ -265,6 +266,15 @@ export async function getSeriesZipSource(id: string): Promise<ZipSource | null> 
   }
 
   const files: ZipFile[] = []
+  if (ids) {
+    const selected = resolveFinals(row.jobs, row.shots, ids)
+    if (!ids.length || selected.length !== ids.length) return null
+    selected.forEach((asset, i) => files.push({
+      path: `${pad(i + 1)}${i ? '' : '-封面'}.${IMAGE_EXT[asset.mime_type] ?? 'png'}`,
+      r2Key: asset.r2_key,
+    }))
+    return { title: row.title + '-成片', theme: row.theme, shots: row.shots, files, imageCount: files.length, videoCount: 0 }
+  }
   const used = new Set<string>()
   // 同一秒生成的两张图会撞名，后面加序号
   const unique = (path: string) => {

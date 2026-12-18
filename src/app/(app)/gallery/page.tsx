@@ -1,3 +1,5 @@
+import { Search } from 'lucide-react'
+import { PageHead, LoadingCards } from '@/components/page-head'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { listGallery, listGalleryTags } from '@/lib/generation/repo'
@@ -6,16 +8,8 @@ import { Gallery } from './gallery'
 export default function GalleryPage(props: PageProps<'/gallery'>) {
   return (
     <div className="max-w-7xl">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
-        <div>
-          <h1 className="text-xl font-semibold">图库</h1>
-          <p className="mt-1 text-sm text-neutral-500">所有生成过的图片，点开查看提示词</p>
-        </div>
-        <Link href="/generate" className="btn-primary">
-          新建生成
-        </Link>
-      </div>
-      <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
+      <PageHead title="图库" description="按提示词查找图片，点击卡片查看创作详情。" href="/generate" action="新建生成" />
+      <Suspense fallback={<LoadingCards />}>
         <GalleryContent searchParams={props.searchParams} />
       </Suspense>
     </div>
@@ -33,8 +27,10 @@ async function GalleryContent({ searchParams }: { searchParams: PageProps<'/gall
 
   return (
     <>
-      <form className="mb-4">
-        <input name="q" defaultValue={q} placeholder="搜索提示词…" className="input py-2.5" />
+      <form className="relative mb-5">
+        <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-neutral-400" />
+        <input key={q} name="q" type="search" aria-label="搜索提示词" defaultValue={q} placeholder="搜索提示词…" className="input py-3 pr-18 pl-10" />
+        <button className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg bg-violet-50 px-3 py-1.5 text-sm font-medium text-primary hover:bg-violet-100">搜索</button>
         {tag && <input type="hidden" name="tag" value={tag} />}
       </form>
 

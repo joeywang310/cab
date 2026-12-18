@@ -16,18 +16,22 @@ const MAX_TOTAL_IMAGE_CHARS = 850_000
 export function SeriesChat({
   textConnectors,
   visionConnectors,
+  onBusy,
   characterId,
   theme,
   shots,
+  onProposal,
   onApplyTheme,
   onApplyShots,
   disabled,
 }: {
   textConnectors: Connector[]
   visionConnectors: Connector[]
+  onBusy: (busy: boolean) => void
   characterId?: string
   theme: string
   shots: string[]
+  onProposal: (theme: string) => void
   onApplyTheme: (theme: string) => void
   onApplyShots: (shots: string[]) => void
   /** 表单正在创建套图 */
@@ -39,7 +43,7 @@ export function SeriesChat({
   const [pendingImages, setPendingImages] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const endRef = useRef<HTMLDivElement>(null)
 
   const connector = textConnectors.find((c) => c.id === connectorId)
@@ -53,9 +57,7 @@ export function SeriesChat({
     if (room <= 0) return setError(`一次最多 ${CHAT_MAX_IMAGES} 张图`)
     const picked = files.slice(0, room)
     try {
-      const added = await Promise.all(
-        picked.map(async (f) => blobToDataUrl(await downscale(f, 896, 0.8))),
-      )
+      const added = await Promise.all(picked.map(async (f) => blobToDataUrl(await downscale(f, 896, 0.8))))
       const next = [...pendingImages, ...added]
       const total = next.reduce((n, s) => n + s.length, 0)
       if (total > MAX_TOTAL_IMAGE_CHARS) {
@@ -80,6 +82,7 @@ export function SeriesChat({
     setTurns(next)
     setDraft('')
     setPendingImages([])
+    onBusy(true)
     setSending(true)
     requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }))
 
@@ -97,11 +100,14 @@ export function SeriesChat({
       }
       if (res.reply) {
         setTurns([...next, { role: 'assistant', text: res.reply }])
+        const proposal = extractTheme(res.reply)
+        if (proposal) onProposal(proposal)
         requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }))
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
+      onBusy(false)
       setSending(false)
     }
   }
@@ -109,7 +115,6 @@ export function SeriesChat({
   function applyTheme(turn: ChatTurn) {
     const extracted = extractTheme(turn.text) ?? turn.text.trim()
     onApplyTheme(extracted)
-    toast.success('已填入本组设定', { description: '可以在上面继续改，或让 AI 再调整' })
   }
 
   function applyShots(turn: ChatTurn) {
@@ -119,7 +124,6 @@ export function SeriesChat({
       return
     }
     onApplyShots(extracted)
-    toast.success(`已填入 ${extracted.length} 个分镜`)
   }
 
   if (!textConnectors.length) {
@@ -133,15 +137,17 @@ export function SeriesChat({
   return (
     <div className="card p-5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <button type="button" className="shrink-0 text-sm font-medium hover:underline" onClick={() => setOpen((v) => !v)}>
+        <button
+          type="button"
+          className="shrink-0 text-sm font-medium hover:underline"
+          onClick={() => setOpen((v) => !v)}
+        >
           {open ? '收起对话' : '和 AI 聊聊这组要怎么拍'}
         </button>
         <span className="text-xs text-neutral-500">
           {open ? '聊到满意后，把结论一键填进下面的设定和分镜' : '提示词常要反复几轮才定下来，可以带图讨论'}
         </span>
-        {turns.length > 0 && (
-          <span className="ml-auto text-xs text-neutral-400">{turns.length} 条消息</span>
-        )}
+        {turns.length > 0 && <span className="ml-auto text-xs text-neutral-400">{turns.length} 条消息</span>}
       </div>
 
       {open && (
@@ -165,7 +171,8 @@ export function SeriesChat({
           <div className="flex max-h-96 min-h-24 flex-col gap-3 overflow-y-auto rounded-md bg-neutral-50 p-3">
             {turns.length === 0 && (
               <p className="text-xs leading-relaxed text-neutral-500">
-                可以这样说：「想拍一组秋天在街边咖啡馆的照片，米色针织衫，胶片感，9 张」，或者直接发一张参考图让我拆风格。
+                可以这样说：「想拍一组秋天在街边咖啡馆的照片，米色针织衫，胶片感，9
+                张」，或者直接发一张参考图让我拆风格。
               </p>
             )}
             {turns.map((t, i) => (
@@ -173,7 +180,9 @@ export function SeriesChat({
                 <div
                   className={cn(
                     'max-w-[85%] rounded-lg px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap',
-                    t.role === 'user' ? 'bg-neutral-900 text-white' : 'border border-neutral-200 bg-white text-neutral-800',
+                    t.role === 'user'
+                      ? 'bg-neutral-900 text-white'
+                      : 'border border-neutral-200 bg-white text-neutral-800',
                   )}
                 >
                   {t.text || <span className="opacity-60">（图片）</span>}

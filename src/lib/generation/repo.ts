@@ -132,6 +132,8 @@ export async function getJob(id: string): Promise<Job | null> {
 }
 
 type GalleryRow = {
+  series: { title: string } | null
+  shot_index: number | null
   id: string
   template_id: string | null
   prompt: string
@@ -144,6 +146,7 @@ type GalleryRow = {
 }
 
 function titleOf(row: GalleryRow) {
+  if (row.series?.title) return row.series.title + (row.shot_index ? ` · 分镜 ${row.shot_index}` : '')
   if (row.template?.name) return row.template.name
   const firstLine = row.prompt.split(/[\n，,。.]/)[0].trim()
   return firstLine.length > 24 ? `${firstLine.slice(0, 24)}…` : firstLine
@@ -158,7 +161,7 @@ export async function listGallery(filter: { q?: string; tag?: string } = {}, lim
   const templateJoin = filter.tag ? 'template:prompt_templates!inner(name, tags)' : 'template:prompt_templates(name, tags)'
   let query = supabase
     .from('generation_jobs')
-    .select(`id, template_id, prompt, params, connector_name, created_at, ${templateJoin},
+    .select(`id, template_id, prompt, params, connector_name, created_at, ${templateJoin}, shot_index, series:series_shoots(title),
       character:characters(name),
       assets!inner(id, job_id, type, source, r2_key, thumb_key, mime_type, size_bytes, width, height, created_at)`)
     .order('created_at', { ascending: false })
@@ -175,6 +178,7 @@ export async function listGallery(filter: { q?: string; tag?: string } = {}, lim
     (data as unknown as GalleryRow[]).map(async (row) => ({
       jobId: row.id,
       title: titleOf(row),
+      shotIndex: row.shot_index,
       prompt: row.prompt,
       tags: row.template?.tags ?? [],
       templateId: row.template_id,

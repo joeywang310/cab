@@ -4,6 +4,7 @@ import { refresh } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { z } from 'zod'
+import { resolveFinals } from '@/lib/series/finals'
 import { requireOwner } from '@/lib/auth'
 import { getCharacterRefs, type CharacterRefs } from '@/lib/characters/repo'
 import { getDriver } from '@/lib/connectors/drivers'
@@ -48,6 +49,9 @@ const planSchema = z.object({
   count: z.number().int().min(MIN_SHOTS).max(MAX_SHOTS),
   /** 从参考照拆出来的第 1 张分镜；有的话固定放第一个 */
   firstShot: z.string().trim().max(500).optional(),
+  existing: z.array(z.object({ shot: z.string().max(500), locked: z.boolean() })).max(MAX_SHOTS).optional(),
+  instruction: z.string().trim().max(500).optional(),
+  target: z.number().int().min(1).max(MAX_SHOTS).optional(),
 })
 
 /** 用文本模型规划分镜，只返回结果给页面预览，不落库 */
@@ -57,6 +61,17 @@ export async function planShots(input: z.input<typeof planSchema>): Promise<{ sh
   if (!parsed.success) return { error: parsed.error.issues[0].message }
   const v = parsed.data
 
+  if (v.target && (!v.existing?.[v.target - 1] || v.target > v.count || v.existing[v.target - 1].locked)) {
+    return { error: '请选择一个未锁定的分镜' }
+  }
+  if (v.existing?.slice(v.count).some(s => s.locked)) return { error: '不能删去锁定分镜，请先解锁或增加张数' }
+  const context = [
+    planUserPrompt(v.theme, undefined, v.firstShot),
+    v.existing?.length && '原分镜如下。锁定项原样保留，其他动作与锁定项错开。检查场景和道具，按最新设定修正冲突。',
+    ...(v.existing ?? []).map((s,i) => `${i+1}. ${s.locked ? '[锁定]' : ''}${s.shot}`),
+    v.instruction && `调整要求：${v.instruction}`,
+    v.target && `只替换第 ${v.target} 个分镜，设计不同的动作，JSON 的 shots 数组只返回这一个新分镜。`,
+  ].filter(Boolean).join('\n')
   const connector = await getResolvedConnector(v.connectorId)
   if (!connector || !connector.enabled || !connector.capabilities.includes('text')) {
     return { error: '连接器不存在、已停用，或没有开启文本能力' }
@@ -69,15 +84,22 @@ export async function planShots(input: z.input<typeof planSchema>): Promise<{ sh
   try {
     const text = await driver.generateText(connector, {
       messages: [
-        { role: 'system', content: planSystemPrompt(v.count) },
-        { role: 'user', content: planUserPrompt(v.theme, character?.name, v.firstShot) },
+        { role: 'system', content: v.target
+          ? '你是摄影分镜师。只生成用户指定的一张，按整组设定给出不同于其他分镜的景别、动作和表情，不写人物长相、服装、身体部位或亲密动作。用 20–50 字中文，只返回 JSON {"shots":["新分镜"]}。'
+          : planSystemPrompt(v.count) },
+        { role: 'user', content: [character?.name && '人物：' + character.name, context].filter(Boolean).join('\n') },
       ],
       maxTokens: PLAN_MAX_TOKENS,
     })
-    const shots = parsePlanResponse(text, v.count)
+    const shots = parsePlanResponse(text, v.target ? 1 : v.count)
     if (!shots) return { error: '模型没有按格式返回分镜，再点一次「AI 规划」试试' }
+    if (v.target) return { shots: [{ index: v.target, shot: shots[0].shot }] }
+    if (shots.length !== v.count) return { error: `只收到 ${shots.length} 个分镜，未替换原内容，请重试` }
     // 模型偶尔会改写第 1 张，这里强制用参考照拆出来的原句
     if (v.firstShot) shots[0] = { index: 1, shot: v.firstShot }
+    v.existing?.forEach((s,i) => {
+      if (s.locked) shots[i] = { index: i + 1, shot: s.shot }
+    })
     return { shots }
   } catch (e) {
     return { error: `规划失败：${e instanceof Error ? e.message : String(e)}` }
@@ -217,6 +239,7 @@ const shotsSchema = z
   .max(MAX_SHOTS, `最多 ${MAX_SHOTS} 个分镜`)
 
 const createSchema = z.object({
+  trial: z.boolean(),
   title: z.string().trim().min(1, '请填写套图名称').max(100),
   characterId: z.uuid().optional(),
   connectorId: z.uuid('请选择出图连接器'),
@@ -226,7 +249,7 @@ const createSchema = z.object({
   shots: shotsSchema,
 })
 
-export type CreateSeriesState = { error?: string; fieldErrors?: Record<string, string[]> }
+export type CreateSeriesState = { id?: string; error?: string; fieldErrors?: Record<string, string[]> }
 
 /** 校验出图连接器，返回实际使用的参数；不可用时返回错误信息 */
 async function resolveImageConnector(
@@ -270,7 +293,7 @@ async function insertShotJob(
       shot_index: shot.index,
       prompt,
       variables: {},
-      params: { ...params, n: 1 },
+      params: { model: params.model, size: params.size, n: 1 },
       status: 'running',
     })
     .select('id')
@@ -321,7 +344,7 @@ function saveRewrittenShot(ctx: ShotRunContext, index: number, original: string,
  */
 async function runShot(ctx: ShotRunContext, job: { jobId: string; prompt: string }, shot: Shot) {
   const references = ctx.character?.images ?? []
-  const params = { ...ctx.params, n: 1 }
+  const params = { model: ctx.params.model, size: ctx.params.size, n: 1 }
   const first = await runImageJob(ctx.supabase, job.jobId, ctx.connector, job.prompt, params, references, {
     timeoutMs: SERIES_TIMEOUT_MS,
   })
@@ -390,12 +413,13 @@ function parseJson(value: FormDataEntryValue | null) {
   }
 }
 
-/** 创建套图，所有分镜同时开始生成 */
+/** 保留整套分镜，试拍只创建首张任务 */
 export async function createSeries(_prev: CreateSeriesState, formData: FormData): Promise<CreateSeriesState> {
   const { supabase } = await requireOwner()
   if (!isR2Configured()) return { error: 'R2 还没配置，图片无处保存' }
 
   const parsed = createSchema.safeParse({
+    trial: formData.get('mode') === 'trial',
     title: formData.get('title'),
     characterId: formData.get('characterId') || undefined,
     connectorId: formData.get('connectorId'),
@@ -430,16 +454,17 @@ export async function createSeries(_prev: CreateSeriesState, formData: FormData)
     .single()
   if (error) return { error: `创建套图失败：${error.message}` }
 
+  const targets = v.trial ? shots.slice(0, 1) : shots
   let jobs
   try {
     jobs = await Promise.all(
-      shots.map((s) => insertShotJob(supabase, series.id, resolved.connector, character, v.theme, s, params)),
+      targets.map((s) => insertShotJob(supabase, series.id, resolved.connector, character, v.theme, s, params)),
     )
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
   }
 
-  // 全部分镜同时发出。平台限流时个别分镜会失败，在看板上单独重新生成；被审核拒绝的自动改写重试一次
+  // 试拍严格限定一次出图调用，不触发自动改写重试。
   const ctx: ShotRunContext = {
     supabase,
     seriesId: series.id,
@@ -447,12 +472,12 @@ export async function createSeries(_prev: CreateSeriesState, formData: FormData)
     character,
     theme: v.theme,
     params,
-    rewriter: await findRewriteConnector().catch(() => null),
+    rewriter: v.trial ? null : await findRewriteConnector().catch(() => null),
     queue: { tail: Promise.resolve() },
   }
-  after(() => Promise.all(jobs.map((j, i) => runShot(ctx, j, shots[i]))))
+  after(() => Promise.all(jobs.map((j, i) => runShot(ctx, j, targets[i]))))
 
-  redirect(`/series/${series.id}`)
+  return { id: series.id }
 }
 
 const regenerateSchema = z.object({
@@ -469,7 +494,7 @@ export async function regenerateShot(input: z.input<typeof regenerateSchema>) {
 
   const { data, error } = await supabase
     .from('series_shoots')
-    .select('id, character_id, connector_id, theme, shots, params')
+    .select('id, character_id, connector_id, theme, shots, params, updated_at')
     .eq('id', v.seriesId)
     .single()
   if (error) throw new Error(`读取套图失败：${error.message}`)
@@ -610,7 +635,7 @@ async function applySeriesSettings(
   supabase: Supabase,
   seriesId: string,
   patch: { connectorId?: string; model?: string; size?: string | undefined },
-  fallback: { connectorId: string | null; params: Job['params'] },
+  fallback: { connectorId: string | null; params: Job['params']; updatedAt: string },
 ) {
   const connectorId = patch.connectorId ?? fallback.connectorId
   if (!connectorId) throw new Error('原出图连接器已被删除，换一个连接器再生成')
@@ -622,6 +647,7 @@ async function applySeriesSettings(
     params: { ...fallback.params, model, ...(size ? { size } : { size: null }) },
   }
   const { error } = await supabase.from('series_shoots').update(row).eq('id', seriesId)
+    .eq('updated_at', fallback.updatedAt).select('id').single()
   if (error) throw new Error(`保存出图设置失败：${error.message}`)
   return { connectorId, params: row.params as Job['params'] }
 }
@@ -640,7 +666,7 @@ export async function updateSeriesSettings(input: z.input<typeof settingsSchema>
 
   const { data, error } = await supabase
     .from('series_shoots')
-    .select('id, connector_id, params')
+    .select('id, connector_id, params, updated_at')
     .eq('id', v.seriesId)
     .single()
   if (error) throw new Error(`读取套图失败：${error.message}`)
@@ -657,7 +683,7 @@ export async function updateSeriesSettings(input: z.input<typeof settingsSchema>
     supabase,
     v.seriesId,
     { connectorId, model: v.model ?? params.model, size: v.size },
-    { connectorId, params },
+    { connectorId, params, updatedAt: data.updated_at },
   )
   refresh()
 }
@@ -669,7 +695,7 @@ export async function regenerateSeriesShots(input: z.input<typeof regenerateSeri
 
   const { data, error } = await supabase
     .from('series_shoots')
-    .select('id, character_id, connector_id, theme, shots, params')
+    .select('id, character_id, connector_id, theme, shots, params, updated_at')
     .eq('id', v.seriesId)
     .single()
   if (error) throw new Error(`读取套图失败：${error.message}`)
@@ -677,11 +703,12 @@ export async function regenerateSeriesShots(input: z.input<typeof regenerateSeri
   const shots = (data.shots ?? []) as Shot[]
   if (!shots.length) throw new Error('这组套图还没有分镜')
 
-  const { data: jobs } = await supabase
+  const { data: jobs, error: jobsError } = await supabase
     .from('generation_jobs')
     .select('shot_index, status, assets(id)')
     .eq('series_id', v.seriesId)
 
+  if (jobsError || !jobs) throw new Error('无法确认已有图片，未提交生成，请稍后重试')
   const running = new Set(
     (jobs ?? []).filter((j) => j.status === 'running' && j.shot_index != null).map((j) => j.shot_index),
   )
@@ -706,7 +733,7 @@ export async function regenerateSeriesShots(input: z.input<typeof regenerateSeri
     supabase,
     v.seriesId,
     { connectorId: v.connectorId, model: v.model, ...(v.size !== undefined && { size: v.size }) },
-    { connectorId: data.connector_id, params: stored },
+    { connectorId: data.connector_id, params: stored, updatedAt: data.updated_at },
   )
   const params = applied.params
   const resolved = await resolveImageConnector(applied.connectorId, params.model, character)
@@ -822,4 +849,23 @@ export async function saveSeriesPublish(input: z.input<typeof publishSchema>): P
   if (error) return { error: `保存失败：${error.message}` }
   refresh()
   return {}
+}
+
+
+// 成片顺序存在套图自己的 JSON 配置中，不随出图请求传给模型。
+export async function saveFinals(seriesId: string, ids: string[]) {
+  const { supabase, userId } = await requireOwner()
+  z.uuid().parse(seriesId)
+  z.array(z.uuid()).max(MAX_SHOTS).parse(ids)
+  const { data, error } = await supabase.from('series_shoots')
+    .select('shots, params, updated_at, jobs:generation_jobs(shot_index, assets(id))')
+    .eq('id', seriesId).eq('user_id', userId).single()
+  if (error || !data) return '无法读取套图，请刷新后重试'
+  if (resolveFinals(data.jobs, data.shots, ids).length !== ids.length) return '分镜已变化，请刷新后重新选择'
+  const result = await supabase.from('series_shoots')
+    .update({ params: { ...data.params, finalIds: ids } })
+    .eq('id', seriesId).eq('user_id', userId).eq('updated_at', data.updated_at).select('id').single()
+  if (result.error) return '保存失败，请刷新后重试'
+  refresh()
+  return null
 }
