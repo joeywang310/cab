@@ -25,7 +25,6 @@ export function SeriesEditor({
 }) {
   const router = useRouter()
   const confirm = useConfirm()
-  const [open, setOpen] = useState(false)
   // fromIndex 记录这一条来自原来的第几个分镜，改张数时靠它把原来的图带过来
   const [shots, setShots] = useState<{ text: string; fromIndex: number | null }[]>(
     series.cells.map((c) => ({ text: c.shot, fromIndex: c.index })),
@@ -214,13 +213,7 @@ export function SeriesEditor({
   return (
     <div className="card mb-6 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="text-sm font-medium hover:underline"
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? '收起分镜编辑' : '编辑分镜 / 数量'}
-        </button>
+        <h2 className="text-sm font-medium">出图设置与分镜</h2>
         <span className="text-xs text-neutral-400">
           共 {series.cells.length} 张
           {missing > 0 && `，${missing} 张还缺图`}
@@ -248,14 +241,16 @@ export function SeriesEditor({
         </div>
       </div>
 
-      {open && (
         <div className="mt-4 border-t border-neutral-200 pt-4">
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-neutral-50 px-3 py-2">
             <span className="text-xs text-neutral-600">出图模型</span>
             <select
-              className="rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
+              className="max-w-full rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
               value={connectorId}
-              onChange={(e) => setConnectorId(e.target.value)}
+              onChange={(e) => {
+                setConnectorId(e.target.value)
+                setModel(imageConnectors.find(c => c.id === e.target.value)?.models.image ?? '')
+              }}
             >
               {imageConnectors.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -268,7 +263,7 @@ export function SeriesEditor({
               placeholder={connector?.models.image ?? '模型名，例如 Qwen-Image-Edit'}
             />
             <select
-              className="rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
+              className="max-w-full rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
               value={size}
               onChange={(e) => setSize(e.target.value)}
             >
@@ -292,7 +287,7 @@ export function SeriesEditor({
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-neutral-50 px-3 py-2">
               <span className="text-xs text-neutral-600">AI 重新规划</span>
               <select
-                className="rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
+                className="max-w-full rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
                 value={planConnectorId}
                 onChange={(e) => setPlanConnectorId(e.target.value)}
               >
@@ -303,7 +298,7 @@ export function SeriesEditor({
                 ))}
               </select>
               <select
-                className="rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
+                className="max-w-full rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs"
                 value={planCount}
                 onChange={(e) => setPlanCount(Number(e.target.value))}
               >
@@ -381,7 +376,6 @@ export function SeriesEditor({
             改文字后点「全部重新生成」，已有图的格子点进去也能单独重生成
           </p>
         </div>
-      )}
 
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
     </div>

@@ -58,7 +58,7 @@ export function SeriesCaptionPanel({
       <div className="mt-3 flex flex-col gap-3">
         <div className="flex items-center gap-2">
           {textConnectors.length ? (
-            <select className="input w-auto" value={connectorId} onChange={(e) => setConnectorId(e.target.value)}>
+            <select className="input min-w-0 flex-1" value={connectorId} onChange={(e) => setConnectorId(e.target.value)}>
               {textConnectors.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}（{c.models.text ?? '未设置模型'}）</option>
               ))}
@@ -66,7 +66,7 @@ export function SeriesCaptionPanel({
           ) : (
             <p className="text-neutral-500">没有开启文本能力的连接器，先到「AI 连接器」配一个</p>
           )}
-          <button type="button" className="btn-primary" disabled={pending || !connectorId} onClick={generate}>
+          <button type="button" className="btn-primary shrink-0" disabled={pending || !connectorId} onClick={generate}>
             {pending ? '生成中…' : current ? '重新生成' : '一键生成文案'}
           </button>
         </div>

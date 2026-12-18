@@ -1,3 +1,4 @@
+import { PageHead } from '@/components/page-head'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { formatTime } from '@/lib/format'
@@ -8,15 +9,7 @@ import { renderTemplate } from '@/lib/prompts/template'
 export default function TemplatesPage(props: PageProps<'/templates'>) {
   return (
     <div className="max-w-5xl">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
-        <div>
-          <h1 className="text-xl font-semibold">模版提示词</h1>
-          <p className="mt-1 text-sm text-neutral-500">可复用的单条提示词，用 {'{{变量}}'} 标记可替换的部分</p>
-        </div>
-        <Link href="/templates/new" className="btn-primary">
-          新建模版
-        </Link>
-      </div>
+      <PageHead title="模版提示词" description="用 {{变量}} 标记每次创作需要替换的内容。" href="/templates/new" action="新建模版" />
       <Suspense fallback={<p className="text-sm text-neutral-500">加载中…</p>}>
         <TemplateList searchParams={props.searchParams} />
       </Suspense>
@@ -32,11 +25,11 @@ async function TemplateList({ searchParams }: { searchParams: PageProps<'/templa
 
   return (
     <>
-      <form className="mb-4 flex items-center gap-2">
-        <input name="q" defaultValue={q} placeholder="搜索名称、内容" className="input max-w-xs" />
+      <form className="mb-4 flex flex-wrap items-center gap-2">
+        <input name="q" defaultValue={q} placeholder="搜索名称、内容" className="input max-w-xs flex-1" />
         {tag && <input type="hidden" name="tag" value={tag} />}
         <button className="btn">搜索</button>
-        <div className="ml-2 flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {tags.map((t) => (
             <Link
               key={t}

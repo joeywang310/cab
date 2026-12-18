@@ -43,7 +43,7 @@ export function MaskToggle() {
     <button
       type="button"
       onClick={() => setRevealAll(!all)}
-      className="flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-neutral-500 hover:bg-neutral-100"
+      aria-pressed={all}
       title={all ? '重新模糊所有缩略图' : '一次性显示所有缩略图，刷新页面后恢复遮挡'}
     >
       {all ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
@@ -108,8 +108,10 @@ export function MaskedImage({
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') reveal(e)
           }}
-          className="absolute inset-0 cursor-pointer bg-neutral-900/25 backdrop-blur-[1px] hover:bg-neutral-900/35"
-        />
+          className="mask-cover absolute inset-0 grid cursor-pointer place-items-center"
+        >
+          <EyeOff aria-hidden size={17} />
+        </span>
       )}
       {show && children}
     </span>

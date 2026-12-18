@@ -84,7 +84,8 @@ export const DEFAULT_SERIES_SIZE: ImageSize = '1024x1536'
 /** 图库里的一项：一次生成任务和它的所有图片 */
 export type GalleryItem = {
   jobId: string
-  /** 模版名，没用模版时取提示词开头 */
+  shotIndex: number | null
+  /** 优先显示套图或模版名，单图默认取提示词开头 */
   title: string
   prompt: string
   tags: string[]

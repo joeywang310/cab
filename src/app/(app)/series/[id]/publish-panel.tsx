@@ -44,7 +44,7 @@ export function PublishPanel({ seriesId, publish }: { seriesId: string; publish:
   }
 
   return (
-    <details className="card mb-6 p-4 text-sm" open={published}>
+    <details className="card mb-6 p-4 text-sm" open>
       <summary className="cursor-pointer font-medium">
         发布记录
         {published && (

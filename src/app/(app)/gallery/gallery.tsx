@@ -1,5 +1,6 @@
 'use client'
 
+import { LayoutGrid, Grid3X3, ArrowUpDown } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { formatTime } from '@/lib/format'
@@ -11,35 +12,82 @@ import { CopyButton } from '../templates/copy-button'
 /** 瀑布流 + 详情弹窗。弹窗用原生 <dialog>，Esc 关闭和焦点管理由浏览器处理 */
 export function Gallery({ items }: { items: GalleryItem[] }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null)
-  const item = openIndex === null ? null : items[openIndex]
+  const [compact, setCompact] = useState(false)
+  const [reverse, setReverse] = useState(false)
+  const ordered = reverse ? [...items].reverse() : items
+  const item = openIndex === null ? null : ordered[openIndex]
 
   return (
     <>
-      <div className="columns-2 gap-4 md:columns-3 xl:columns-4">
-        {items.map((it, i) => {
+      <div className="mb-4 flex items-center gap-3">
+        <p className="mr-auto text-sm font-medium text-neutral-600">
+          当前 {items.reduce((n, it) => n + it.assets.length, 0)} 张
+        </p>
+        <button
+          className="inline-flex items-center gap-1.5 text-sm text-neutral-600 hover:text-primary"
+          title="按当前结果的生成时间排序"
+          onClick={() => setReverse(!reverse)}
+        >
+          <ArrowUpDown size={15} />
+          {reverse ? '最早优先' : '最新优先'}
+        </button>
+        <div className="flex rounded-xl border border-neutral-200 bg-white p-1">
+          {[LayoutGrid, Grid3X3].map((Icon, i) => (
+            <button
+              key={i}
+              aria-label={i ? '紧凑视图' : '标准视图'}
+              aria-pressed={compact === Boolean(i)}
+              onClick={() => setCompact(Boolean(i))}
+              className="rounded-lg px-2 py-1.5 text-neutral-500 aria-pressed:bg-violet-100 aria-pressed:text-primary"
+            >
+              <Icon size={16} />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        className={
+          compact
+            ? 'columns-3 gap-2 sm:columns-4 lg:columns-5 xl:columns-6'
+            : 'columns-2 gap-3 lg:columns-3 xl:columns-4 xl:gap-5'
+        }
+      >
+        {ordered.map((it, i) => {
           const cover = it.assets[0]
           return (
             <button
               key={it.jobId}
               type="button"
               onClick={() => setOpenIndex(i)}
-              className="card mb-4 block w-full break-inside-avoid overflow-hidden text-left transition hover:shadow-md"
+              title={it.title}
+              className={`card block w-full break-inside-avoid overflow-hidden text-left ${compact ? 'mb-2' : 'mb-3 xl:mb-5'}`}
             >
               <div
                 className="relative bg-neutral-100"
                 style={{ aspectRatio: cover.width && cover.height ? `${cover.width} / ${cover.height}` : '3 / 4' }}
               >
                 <MaskedImage src={cover.thumbUrl} className="h-full w-full" />
+                {it.shotIndex != null && (
+                  <span className="pointer-events-none absolute top-2 left-2 rounded-md bg-neutral-900/60 px-2 py-1 text-xs text-white">
+                    分镜 {it.shotIndex}
+                  </span>
+                )}
                 {it.assets.length > 1 && (
                   <span className="absolute right-2 bottom-2 rounded bg-black/60 px-1.5 text-xs text-white">
                     {it.assets.length} 张
                   </span>
                 )}
               </div>
-              <div className="px-3 py-2.5">
-                <p className="truncate text-sm font-medium">{it.title}</p>
-                <p className="mt-0.5 truncate text-xs text-neutral-400">
-                  {[it.characterName, it.tags.length ? it.tags.join(' · ') : it.connectorName]
+              <div className={compact ? 'sr-only' : 'p-3'}>
+                <p className="truncate text-sm font-medium">
+                  {it.shotIndex ? it.title.replace(/ · 分镜 \d+$/, '') : it.title}
+                </p>
+                <p className="mt-1 truncate text-xs text-neutral-500">
+                  {[
+                    it.characterName,
+                    formatTime(it.createdAt).split(' ')[0],
+                    it.tags.length ? it.tags.join(' · ') : it.connectorName,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -154,7 +202,9 @@ function DetailDialog({
               {item.tags.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {item.tags.map((t) => (
-                    <span key={t} className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600">{t}</span>
+                    <span key={t} className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600">
+                      {t}
+                    </span>
                   ))}
                 </div>
               )}
@@ -181,14 +231,13 @@ function DetailDialog({
             </Link>
             <div className="flex flex-wrap items-center gap-2">
               <CopyButton text={item.prompt} label="复制提示词" />
-              <a href={asset.downloadUrl} className="btn">下载</a>
-              <Link href={`/generate/${item.jobId}`} className="btn">生成记录</Link>
-              <button
-                type="button"
-                className="btn ml-auto"
-                title="放大查看，可缩放拖动"
-                onClick={() => openPreview()}
-              >
+              <a href={asset.downloadUrl} className="btn">
+                下载
+              </a>
+              <Link href={`/generate/${item.jobId}`} className="btn">
+                生成记录
+              </Link>
+              <button type="button" className="btn ml-auto" title="放大查看，可缩放拖动" onClick={() => openPreview()}>
                 放大查看
               </button>
             </div>

@@ -50,7 +50,7 @@ export function DefaultButtons({ connector }: { connector: Connector }) {
             className={cn(
               'rounded-full border px-2 py-0.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
               active
-                ? 'border-neutral-900 bg-neutral-900 text-white'
+                ? 'border-primary bg-primary text-white'
                 : 'border-neutral-300 text-neutral-600 hover:border-neutral-500',
             )}
           >
